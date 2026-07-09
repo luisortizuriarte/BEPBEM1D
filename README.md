@@ -1,13 +1,12 @@
 # 1D Offline BEP/BEM Canopy Model in Python
 
-A standalone, object-oriented, and optimized 1D offline implementation of the **Building Effect Parameterization (BEP)** (Martilli et al., 2002) and **Building Energy Model (BEM)** (Salamanca et al., 2010; Salamanca & Martilli, 2010) multi-layer urban canopy physics schemes from the Weather Research and Forecasting (WRF) model (version 4.8.0).
+A standalone, object-oriented, and optimized 1D offline implementation of the **Building Effect Parameterization (BEP)** (Martilli et al., 2002) and **Building Energy Model (BEM)** (Salamanca et al., 2010) multi-layer urban canopy physics schemes from the Weather Research and Forecasting (WRF) model (version 4.8.0).
 
 This standalone repository allows scientific research, model testing, and validation of urban canopy-building-atmosphere interactions without the computational overhead of running the full WRF 3D model.
 
-### Key Citations
-* **BEP:** Martilli, A., Clappier, A., & Rotach, M. W. (2002). An urban surface exchange parameterisation for mesoscale models. *Boundary-Layer Meteorology*, 104(2), 261–304.
-* **BEM (Part I):** Salamanca, F., Krpo, A., Martilli, A., & Clappier, A. (2010). A new building energy model coupled with an urban canopy parameterization for urban climate simulations—Part I: Formulation, verification, and sensitivity analysis of the model. *Theoretical and Applied Climatology*, 99(3), 331–344.
-* **BEM (Part II):** Salamanca, F., & Martilli, A. (2010). A new building energy model coupled with an urban canopy parameterization for urban climate simulations—Part II: Validation with one-dimension off-line simulations. *Theoretical and Applied Climatology*, 99(3), 345–356.
+---
+
+
 
 ---
 
@@ -106,6 +105,13 @@ Main orchestrator. Combines canyon and statistical building bins (weighting buil
 * `a_q_bep`, `b_q_bep`: Implicit/explicit moisture sources.
 * `a_u_bep`, `b_u_bep`: Implicit/explicit momentum sinks.
 * `vl_bep`, `sf_bep`: Grid cell volume and open face area fractions.
+
+---
+
+## References
+
+* Martilli, A., Clappier, A., Rotach, M.W., 2002. An urban surface exchange parameterisation for mesoscale models. Boundary-Layer Meteorology 104, 261–304.
+* Salamanca, F., Krpo, A., Martilli, A., Clappier, A., 2010. A new building energy model coupled with an urban canopy parameterization for urban climate simulations—Part I. Formulation, verification, and sensitivity analysis of the model. Theoretical and Applied Climatology 99, 331–344. https://doi.org/10.1007/s00704-009-0142-9
 
 ---
 
