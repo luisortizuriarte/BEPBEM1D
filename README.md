@@ -31,10 +31,6 @@ BEPBEM1D/
 ├── examples/              # Usage examples and drivers
 │   ├── run_sim.py         # Diurnal simulation driver script
 │   └── simulation_results.png  # Generated simulation output plot
-├── docs/                  # Documentation
-│   ├── urban_parameterization_doc.md # General WRF BEP/BEM physics reference
-│   └── images/
-│       └── simulation_results.png    # Diurnal simulation output plot
 ├── wrf_source/            # Original WRF v4.8.0 source code
 │   ├── v4.8.0.tar         # Tar archive
 │   └── WRFV4.8.0/         # Extracted WRF source code folder
