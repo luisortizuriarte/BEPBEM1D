@@ -13,8 +13,6 @@ This standalone repository allows scientific research, model testing, and valida
 ## Directory Structure
 ```text
 BEPBEM1D/
-├── .agents/               # Agent configuration and workspace rules
-│   └── AGENTS.md
 ├── bep_bem_offline/       # Core package source code
 │   ├── __init__.py
 │   ├── solvers.py
