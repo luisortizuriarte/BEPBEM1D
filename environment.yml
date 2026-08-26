@@ -1,0 +1,9 @@
+name: bepbem1d
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - numpy>=1.20.0
+  - matplotlib>=3.4.0
+  - pytest>=6.0.0
+  - pip

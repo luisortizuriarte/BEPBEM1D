@@ -8,11 +8,12 @@ class Building:
     material temperatures, ventilation fluxes, and HVAC loads.
     """
     
-    def __init__(self, nlev, params, initial_temp=293.0, initial_humidity=0.005):
+    def __init__(self, nlev, params, dzlev=5.0, initial_temp=293.0, initial_humidity=0.005):
         """
         Parameters:
             nlev (int): Number of levels (floors).
             params (UrbanParameters): Building geometry, thermal, and HVAC settings.
+            dzlev (float): Height of each floor [m] (default matches dz_u in WRF BEP: 5.0m).
             initial_temp (float): Initial temperature of all material layers and indoor air [K].
             initial_humidity (float): Initial specific humidity of indoor air [kg/kg].
         """
@@ -22,7 +23,7 @@ class Building:
         # Dimensions
         self.bw = params["building_width"]
         self.bl = params["building_width"]  # Assume square footprint for simplicity, matches WRF B
-        self.dzlev = params["ZR"] / float(nlev)  # height of each floor [m]
+        self.dzlev = dzlev  # height of each floor [m]
         self.floor_area = self.bw * self.bl
         
         # 1. Thermal Materials
@@ -156,6 +157,12 @@ class Building:
         # Build 24-hour hour float parameter
         nhourday = hour
         
+        # 2D arrays to hold per-level internal radiative and convective fluxes matching WRF BEM
+        hrwalins = np.zeros((6, self.nlev))
+        hrwinins = np.zeros((4, self.nlev))
+        hswalins = np.zeros((6, self.nlev))
+        hswinins = np.zeros((4, self.nlev))
+        
         # Update each level (room)
         for ilev in range(self.nlev):
             
@@ -188,29 +195,28 @@ class Building:
             rlint = solve_interior_longwave(emins, emins, sigma, twal_int, twin_lev, pwin, self.bw, self.bl, self.dzlev)
             
             # Calculate interior radiation fluxes (net absorbed)
-            hrwalins = np.zeros(6)
             for i in range(4):
                 # Vertical Walls (1..4)
-                hrwalins[i] = (1.0 - albins) * rsint[i] + emins * rlint[i] - emins * sigma * (twal_int[i]**4)
+                hrwalins[i, ilev] = (1.0 - albins) * rsint[i] + emins * rlint[i] - emins * sigma * (twal_int[i]**4)
             # Horizontal (floor/ceiling)
-            hrwalins[4] = (1.0 - albins) * rsint[4] + emins * rlint[4] - emins * sigma * (twal_int[4]**4)
-            hrwalins[5] = (1.0 - albins) * rsint[5] + emins * rlint[5] - emins * sigma * (twal_int[5]**4)
+            hrwalins[4, ilev] = (1.0 - albins) * rsint[4] + emins * rlint[4] - emins * sigma * (twal_int[4]**4)
+            hrwalins[5, ilev] = (1.0 - albins) * rsint[5] + emins * rlint[5] - emins * sigma * (twal_int[5]**4)
             
             # Inside window net radiation
-            hrwinins = emins * rlint[0:4] - emins * sigma * (twin_lev**4)
+            hrwinins[:, ilev] = emins * rlint[0:4] - emins * sigma * (twin_lev**4)
             
             # --- 2. Convective Heat Fluxes ---
             # Sensible fluxes (tin - twall)
-            hswalins = self.hc_wall_in * (self.t_indoor[ilev] - twal_int)
-            hswinins = self.hc_win_in * (self.t_indoor[ilev] - twin_lev)
+            hswalins[:, ilev] = self.hc_wall_in * (self.t_indoor[ilev] - twal_int)
+            hswinins[:, ilev] = self.hc_win_in * (self.t_indoor[ilev] - twin_lev)
             
             # --- 3. Conduction flux inside the room ---
             # Calculates net conduction heat lost/gained by indoor air
             hscond = 0.0
             for iori in range(4):
-                hscond += self.surwal[iori] * (1.0 - pwin) * hswalins[iori] + self.surwal[iori] * pwin * hswinins[iori]
+                hscond += self.surwal[iori] * (1.0 - pwin) * hswalins[iori, ilev] + self.surwal[iori] * pwin * hswinins[iori, ilev]
             # Floor/ceiling
-            hscond += self.surfloor * hswalins[4] + self.surfloor * hswalins[5]
+            hscond += self.surfloor * hswalins[4, ilev] + self.surfloor * hswalins[5, ilev]
             hscond *= -1.0  # Heat gained is opposite of heat lost by room to walls
             
             # --- 4. Natural Ventilation ---
@@ -314,7 +320,7 @@ class Building:
                              emwal * sigma * (self.walls[ilev][iori].temp[-1]**4)
                              
                 # Inner face boundary flux (convective + radiative)
-                flux_inner = hswalins[iori] + hrwalins[iori]
+                flux_inner = hswalins[iori, ilev] + hrwalins[iori, ilev]
                 
                 # Update temperatures in wall layers
                 self.walls[ilev][iori].solve_conduction_conductivity(dt, flux_inner, flux_outer)
@@ -324,15 +330,15 @@ class Building:
                 flux_outer = hc_win_out[iori, ilev] * (t_outdoor[ilev] - twin_lev[iori]) + \
                              emwin * rlwal_ext[iori, ilev] - emwin * sigma * (twin_lev[iori]**4)
                              
-                flux_inner = hswinins[iori] + hrwinins[iori]
+                flux_inner = hswinins[iori, ilev] + hrwinins[iori, ilev]
                 
                 # Update window temperature directly
                 self.windows_temp[iori, ilev] += (dt / (self.cswin * self.thickwin)) * (flux_inner + flux_outer)
                 
         # --- 10. Solve Building Enclosure (Roof, Ground, Floors) ---
         # A. Roof (at the very top story)
-        # Inner face is the ceiling of top floor
-        flux_inner_roof = self.hc_wall_in * (self.t_indoor[-1] - self.roof.temp[0]) + hrwalins[5]
+        # Inner face is the ceiling of top floor (index 5)
+        flux_inner_roof = hswalins[5, -1] + hrwalins[5, -1]
         # Outer face is exposed to roof weather
         flux_outer_roof = hc_roof_out * (t_outdoor[-1] - self.roof.temp[-1]) + \
                           (1.0 - self.params["ALBR"]) * rsrof_ext + self.params["EPSR"] * rlrof_ext - \
@@ -341,16 +347,16 @@ class Building:
         self.roof.solve_conduction_conductivity(dt, flux_inner_roof, flux_outer_roof)
         
         # B. Ground (under the bottom story)
-        # Inner face is bottom floor
-        flux_inner_ground = self.hc_wall_in * (self.t_indoor[0] - self.ground.temp[-1]) + hrwalins[4]
-        # Bottom face is at deep boundary fixed TGLEND (handled inside solve_conduction_conductivity)
-        self.ground.solve_conduction_conductivity(dt, flux_inner_ground, 0.0)
+        # Inner boundary (layer 0) is Dirichlet fixed deep temperature TGLEND (handled inside solver).
+        # Outer boundary (layer N-1) is the surface touching bottom floor room (index 4).
+        flux_surface_ground = hswalins[4, 0] + hrwalins[4, 0]
+        self.ground.solve_conduction_conductivity(dt, 0.0, flux_surface_ground)
         
         # C. Intermediate Floors
         for i in range(self.nlev - 1):
-            # Ceiling of floor below (T_indoor[i])
-            flux_inner_floor = self.hc_wall_in * (self.t_indoor[i] - self.floors[i].temp[0]) + hrwalins[5]
-            # Floor of floor above (T_indoor[i+1])
-            flux_outer_floor = self.hc_wall_in * (self.t_indoor[i+1] - self.floors[i].temp[-1]) + hrwalins[4]
+            # Ceiling of floor below (T_indoor[i], surface index 5) touches bottom face of slab (inner)
+            flux_inner_floor = hswalins[5, i] + hrwalins[5, i]
+            # Floor of floor above (T_indoor[i+1], surface index 4) touches top face of slab (outer)
+            flux_outer_floor = hswalins[4, i+1] + hrwalins[4, i+1]
             
             self.floors[i].solve_conduction_conductivity(dt, flux_inner_floor, flux_outer_floor)

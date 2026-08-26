@@ -33,7 +33,13 @@ class BepBem1DModel:
             if pct > 0.0:
                 # Number of floors = building height / floor spacing (dz_u = 5.0m)
                 n_floors = int(h / self.canyon.dz_u)
-                b = Building(nlev=n_floors, params=self.params, initial_temp=initial_temp, initial_humidity=initial_humidity)
+                b = Building(
+                    nlev=n_floors, 
+                    params=self.params, 
+                    dzlev=self.canyon.dz_u,
+                    initial_temp=initial_temp, 
+                    initial_humidity=initial_humidity
+                )
                 self.buildings.append(b)
                 self.building_percentages.append(pct)
                 

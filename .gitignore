@@ -6,6 +6,7 @@ __pycache__/
 
 # Environments and packaging
 .venv/
+.conda/
 env/
 venv/
 ENV/

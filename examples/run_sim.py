@@ -1,8 +1,11 @@
 import numpy as np
 import os
+import sys
+
+# Ensure package can be loaded when executing script directly
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 def run_simulation():
-    # We import within the function to ensure the package can be loaded after installation
     from bep_bem_offline.model import BepBem1DModel
     import matplotlib.pyplot as plt
 
