@@ -1,3 +1,4 @@
+import copy
 import json
 
 class UrbanParameters:
@@ -133,16 +134,36 @@ class UrbanParameters:
             raise ValueError(f"Invalid urban_category: {urban_category}. Must be 1, 2, or 3.")
             
         self.category_id = urban_category
-        # Copy the defaults for this category
-        self.params = dict(self.DEFAULTS[urban_category])
+        # Deep-copy defaults so mutating list fields never affects class DEFAULTS
+        self.params = copy.deepcopy(self.DEFAULTS[urban_category])
         
         # Override with custom parameters if supplied
         if custom_params:
             for key, val in custom_params.items():
                 if key in self.params:
-                    self.params[key] = val
+                    self.params[key] = copy.deepcopy(val)
                 else:
                     raise KeyError(f"Attempting to set unknown parameter: {key}")
+        self.validate()
+
+    def validate(self):
+        """Validates physical and structural consistency of urban parameters."""
+        if len(self.params["building_heights"]) == 0:
+            raise ValueError("building_heights must not be empty.")
+        if len(self.params["building_heights"]) != len(self.params["building_percentages"]):
+            raise ValueError("building_heights and building_percentages must have equal length.")
+        if sum(self.params["building_percentages"]) <= 0.0:
+            raise ValueError("building_percentages must sum to a positive value.")
+        if len(self.params["HSEQUIP"]) != 24:
+            raise ValueError("HSEQUIP must contain exactly 24 hourly values.")
+        if len(self.params["street_directions"]) == 0:
+            raise ValueError("street_directions must contain at least one street orientation.")
+        for key in ("building_width", "street_width", "COP", "CAPR", "CAPB", "CAPG", "AKSR", "AKSB", "AKSG"):
+            if self.params[key] <= 0.0:
+                raise ValueError(f"Parameter {key} must be strictly positive, got {self.params[key]}.")
+        for key in ("PWIN", "BETA", "BLDAC_FRC", "COOLED_FRC", "FRC_URB"):
+            if not (0.0 <= self.params[key] <= 1.0):
+                raise ValueError(f"Parameter {key} must be in [0, 1], got {self.params[key]}.")
 
     def __getitem__(self, key):
         """Enables dictionary-like parameter access: params['ALBR']"""

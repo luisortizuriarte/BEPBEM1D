@@ -1,4 +1,53 @@
+import functools
 import numpy as np
+
+
+@functools.lru_cache(maxsize=16)
+def compute_window_albedo(p_num=2, q_num=4, eps=1.0e-7):
+    """
+    Computes the hemispherically integrated shortwave window albedo following
+    Karlsson & Roos (2000) as implemented in WRF's 'albwindow' and 'foncs'
+    subroutines (module_sf_bep_bem.F:5361-5456).
+
+    Parameters:
+        p_num (int): Number of glazing panes (default 2 = double-pane).
+        q_num (int): Glazing category index (default 4 = standard glass).
+        eps (float): Integration convergence tolerance.
+
+    Returns:
+        albwin (float): Effective shortwave window albedo (~0.1426 for p=2, q=4).
+    """
+    if q_num == 0:
+        raise ValueError("q_num must be non-zero for Karlsson-Roos window albedo.")
+
+    n1, n2 = 1.0, 1.5
+    g0 = 4.0 * n1 * n2 / ((n1 + n2) ** 2)
+    a = 8.0
+    b = 0.25 / q_num
+    c = 1.0 - a - b
+    alfa = 5.2 + 0.7 * q_num
+    delta = 2.0
+    gama = (5.26 + 0.06 * p_num) + (0.73 + 0.04 * p_num) * q_num
+
+    def _riemann(n_pts):
+        k = np.arange(1, n_pts + 1, dtype=float)
+        x = np.pi * k / n_pts
+        fonc = (
+            a * ((x / np.pi) ** alfa)
+            + b * ((x / np.pi) ** delta)
+            + c * ((x / np.pi) ** gama)
+        ) * np.sin(x)
+        return float(np.sum((np.pi / n_pts) * fonc))
+
+    n_pts = 32
+    prev = _riemann(n_pts)
+    for _ in range(16):
+        n_pts *= 2
+        curr = _riemann(n_pts)
+        if abs(curr - prev) < eps:
+            return 1.0 - g0 + 0.5 * g0 * curr
+        prev = curr
+    return 1.0 - g0 + 0.5 * g0 * prev
 
 def fprl_ints(vx, vy):
     """
@@ -46,7 +95,12 @@ def solve_interior_shortwave(albwin, albwal, pwin, rswal_ext, surwal, bw, bl, zw
         # Window area = wall_area * pwin
         rstr += (surwal[iw] * pwin) * (transmit * rswal_ext[iw])
         
-    surtotwal = sum(surwal)
+    # Distribute isotropically over ALL 6 interior surfaces (4 walls + floor + ceiling),
+    # matching WRF int_rsrad (module_sf_bem.F:1306-1311).
+    if len(surwal) == 6:
+        surtotwal = float(np.sum(surwal))
+    else:
+        surtotwal = float(np.sum(surwal[:4])) + 2.0 * bw * bl
     rstr /= surtotwal
     
     # 2. Build the linear system (algebra_short)
@@ -274,8 +328,8 @@ def fprls(a, b, c):
     """
     Parallel rectangles view factor from BEP.
     a: length of parallel rectangles
-    b: distance between parallel rectangles
-    c: width of parallel rectangles
+    b: width of parallel rectangles
+    c: separation distance between parallel rectangles
     """
     if c <= 0.0:
         return 0.0

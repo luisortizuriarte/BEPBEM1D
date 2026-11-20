@@ -18,6 +18,8 @@ def thomas_solver(a_lower, a_main, a_upper, b):
         x (ndarray): Solution vector, shape (N,).
     """
     N = len(a_main)
+    if N == 0:
+        return np.array([], dtype=float)
     # Copy inputs to avoid modifying original state arrays
     a0 = np.array(a_main, dtype=float)
     am1 = np.array(a_lower, dtype=float)
@@ -26,12 +28,19 @@ def thomas_solver(a_lower, a_main, a_upper, b):
     
     # Backward sweep (N-2 down to 0)
     for i in range(N - 2, -1, -1):
+        if abs(a0[i+1]) < 1.0e-30:
+            raise ValueError(f"thomas_solver: Singular matrix (zero pivot at index {i+1}).")
         b_vec[i] = b_vec[i] - ap1[i] * b_vec[i+1] / a0[i+1]
         a0[i] = a0[i] - ap1[i] * am1[i+1] / a0[i+1]
         
     # Forward sweep (1 up to N-1)
     for i in range(1, N):
+        if abs(a0[i-1]) < 1.0e-30:
+            raise ValueError(f"thomas_solver: Singular matrix (zero pivot at index {i-1}).")
         b_vec[i] = b_vec[i] - am1[i] * b_vec[i-1] / a0[i-1]
+        
+    if np.any(np.abs(a0) < 1.0e-30):
+        raise ValueError("thomas_solver: Singular matrix (zero diagonal pivot).")
         
     # Solve directly
     x = b_vec / a0

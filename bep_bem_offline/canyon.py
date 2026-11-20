@@ -1,332 +1,386 @@
 import numpy as np
 from .thermal_layer import ThermalLayer
-from .solvers import thomas_solver
+
 
 class Canyon:
     """
-    Represents the street canyon (BEP). Manages the street geometry, sky view factors, 
-    shading projection, and shortwave/longwave radiation budgets inside the canyon, 
-    as well as the road ground temperature.
+    Represents the street canyon (BEP). Manages street geometry, multi-direction
+    orientations, sky/wall/ground view factors, shading projection, shortwave and
+    longwave multi-reflection radiation budgets, and multi-layer road conduction.
     """
-    
+
     def __init__(self, params, initial_temp=293.0):
         """
         Parameters:
             params (UrbanParameters): Geometry, thermal, and radiative parameters.
-            initial_temp (float): Initial temperature of ground layers [K].
+            initial_temp (float): Initial temperature of road layers [K].
         """
         self.params = params
-        self.ws = params["street_width"]
-        self.building_width = params["building_width"]
-        
-        # Build statistical height properties of buildings (histograms)
+        self.ws = float(params["street_width"])
+        self.building_width = float(params["building_width"])
+
+        # Street canyon orientations [radians from North]
+        self.street_directions = np.radians(np.array(params["street_directions"], dtype=float))
+        self.nd = len(self.street_directions)
+
+        # Statistical building height distribution (histogram)
         self.heights = np.array(params["building_heights"], dtype=float)
-        self.percentages = np.array(params["building_percentages"], dtype=float)
-        
-        # Max building height
-        self.z_max = max(self.heights)
-        
-        # Define the vertical urban grid resolution and levels
-        self.dz_u = 5.0  # matches dz_u in WRF BEP (5.0m resolution)
-        self.nz_u = int(self.z_max / self.dz_u)  # number of urban grid levels
-        self.z = np.arange(self.nz_u + 1) * self.dz_u
-        
-        # Compute statistical building height probabilities
-        # ss(jz): probability that a building is exactly at level jz
-        # pb(jz): probability that a building height is >= level jz
-        self.ss = np.zeros(self.nz_u + 2)
-        self.pb = np.zeros(self.nz_u + 2)
-        
-        # Populate histograms into levels
+        pcts = np.array(params["building_percentages"], dtype=float)
+        pct_sum = float(np.sum(pcts))
+        self.percentages = pcts / pct_sum if pct_sum > 0.0 else pcts
+
+        # Max building height and vertical urban grid (5.0 m resolution matching WRF BEP)
+        self.z_max = float(np.max(self.heights))
+        self.dz_u = 5.0
+        self.nz_u = int(round(self.z_max / self.dz_u))
+        self.z = np.arange(self.nz_u + 1, dtype=float) * self.dz_u
+
+        # Statistical building height probabilities:
+        # ss[jz]: probability that a building has height z[jz]
+        # pb[jz]: probability that a building has height >= z[jz]
+        self.ss = np.zeros(self.nz_u + 2, dtype=float)
+        self.pb = np.zeros(self.nz_u + 2, dtype=float)
+
         for h, pct in zip(self.heights, self.percentages):
-            lev_idx = int(h / self.dz_u)
-            if lev_idx <= self.nz_u:
-                self.ss[lev_idx] = pct
-                
-        # Cumulative probability
+            lev_idx = int(round(h / self.dz_u))
+            if 0 <= lev_idx <= self.nz_u:
+                self.ss[lev_idx] += pct
+
         self.pb[0] = 1.0
         for i in range(1, self.nz_u + 2):
-            self.pb[i] = max(0.0, self.pb[i-1] - self.ss[i-1])
-            
-        # Initialize Road Thermal Layer
-        dzgrd = np.array([0.02, 0.02, 0.04, 0.04, 0.08, 0.08, 0.10, 0.20, 0.40, 0.80])
-        csgrd = np.full(10, params["CAPG"])
-        kgrd = np.full(11, params["AKSG"])
-        self.road = ThermalLayer(dzgrd, csgrd, kgrd, initial_temp, boundary_type=2, boundary_temp=params["TGLEND"])
-        
-        # Precompute view factors inside the canyon
+            self.pb[i] = max(0.0, self.pb[i - 1] - self.ss[i - 1])
+
+        # Initialize Road Thermal Layers (one per street direction)
+        # Index 0 is deep soil boundary (0.20 m, fixed TGLEND); index N-1 is exposed road surface (0.0025 m),
+        # matching WRF dzg_u in module_sf_bep_bem.F:2382.
+        dzgrd = np.array([0.20, 0.12, 0.08, 0.05, 0.03, 0.02, 0.02, 0.01, 0.005, 0.0025], dtype=float)
+        csgrd = np.full(10, params["CAPG"], dtype=float)
+        kgrd = np.full(11, params["AKSG"], dtype=float)
+        self.roads = [
+            ThermalLayer(dzgrd, csgrd, kgrd, initial_temp, boundary_type=2, boundary_temp=params["TGLEND"])
+            for _ in range(self.nd)
+        ]
+
+        # Road surface water film depth [mm] per street direction (WRF dgmax = 1.0 mm)
+        self.dgmax = 1.0
+        self.dg = np.zeros(self.nd, dtype=float)
+
+        # Precompute 2D canyon view factors (dxy = 100 km infinite street matching WRF strd_u)
         self.fww = None
         self.fwg = None
         self.fgw = None
         self.fsw = None
         self.fws = None
         self.fsg = None
-        self.precompute_view_factors(dxy=1000.0)
+        self.precompute_view_factors(dxy=100000.0)
 
-    def precompute_view_factors(self, dxy=1000.0):
+    @property
+    def road(self):
+        """Primary road ThermalLayer (street direction index 0) for backward compatibility."""
+        return self.roads[0]
+
+    @road.setter
+    def road(self, value):
+        self.roads[0] = value
+
+    def precompute_view_factors(self, dxy=100000.0):
         """
         Precomputes the 2D view factors between walls, ground, and sky in the canyon.
-        Matches 'view_factors', 'fprls', and 'fnrms' in module_sf_bep.F.
+        Matches 'view_factors', 'fprls', and 'fnrms' in module_sf_bep_bem.F:4826-5049.
         """
         from .radiation_helper import fprls, fnrms
-        
+
         N = self.nz_u
-        self.fww = np.zeros((N, N))
-        self.fwg = np.zeros(N)
-        self.fgw = np.zeros(N)
-        self.fsw = np.zeros(N)
-        self.fws = np.zeros(N)
-        
+        self.fww = np.zeros((N, N), dtype=float)
+        self.fwg = np.zeros(N, dtype=float)
+        self.fgw = np.zeros(N, dtype=float)
+        self.fsw = np.zeros(N, dtype=float)
+        self.fws = np.zeros(N, dtype=float)
+
         hut = self.z[N]
         ws = self.ws
-        
-        # 1. Wall to Wall (fww)
+
+        # 1. Wall to Wall (fww[iz, jz]: flux from wall iz to wall jz per unit area of wall jz)
         for jz in range(N):
             for iz in range(N):
-                f123 = fprls(dxy, abs(self.z[jz+1] - self.z[iz]), ws)
-                f23 = fprls(dxy, abs(self.z[jz+1] - self.z[iz+1]), ws)
+                f123 = fprls(dxy, abs(self.z[jz + 1] - self.z[iz]), ws)
+                f23 = fprls(dxy, abs(self.z[jz + 1] - self.z[iz + 1]), ws)
                 f12 = fprls(dxy, abs(self.z[jz] - self.z[iz]), ws)
-                f2 = fprls(dxy, abs(self.z[jz] - self.z[iz+1]), ws)
-                
-                a1 = dxy * abs(self.z[iz+1] - self.z[iz])
-                a2 = dxy * abs(self.z[jz] - self.z[iz+1])
-                a3 = dxy * abs(self.z[jz+1] - self.z[jz])
-                a123 = dxy * abs(self.z[jz+1] - self.z[iz])
+                f2 = fprls(dxy, abs(self.z[jz] - self.z[iz + 1]), ws)
+
+                a1 = dxy * abs(self.z[iz + 1] - self.z[iz])
+                a2 = dxy * abs(self.z[jz] - self.z[iz + 1])
+                a3 = dxy * abs(self.z[jz + 1] - self.z[jz])
+                a123 = dxy * abs(self.z[jz + 1] - self.z[iz])
                 a12 = dxy * abs(self.z[jz] - self.z[iz])
-                a23 = dxy * abs(self.z[jz+1] - self.z[iz+1])
-                
+                a23 = dxy * abs(self.z[jz + 1] - self.z[iz + 1])
+
                 ftot = 0.5 * (a123 * f123 - a23 * f23 - a12 * f12 + a2 * f2) / a1
                 self.fww[iz, jz] = ftot * a1 / a3
-                
+
         # 2. Ground to Wall (fgw) and Sky to Wall (fsw)
+        a_ground = ws * dxy
         for jz in range(N):
-            # Ground to wall
-            f12 = fnrms(self.z[jz+1], dxy, ws)
+            a_wall = (self.z[jz + 1] - self.z[jz]) * dxy
+
+            # Ground to wall (WRF line 4907-4920; exact reciprocity: fgw * dz == fwg * ws)
+            f12 = fnrms(self.z[jz + 1], dxy, ws)
             f1 = fnrms(self.z[jz], dxy, ws)
-            a1 = ws * dxy
-            a4 = (self.z[jz+1] - self.z[jz]) * dxy
-            self.fgw[jz] = 0.5 * (f12 - f1) * a1 / a4  # Simplified direct formula matching Fortran code logic
-            
-            # Sky to wall
+            self.fgw[jz] = (f12 - f1) * a_ground / a_wall
+
+            # Sky to wall (WRF line 4924-4937)
             f12_sky = fnrms(hut - self.z[jz], dxy, ws)
-            f1_sky = fnrms(hut - self.z[jz+1], dxy, ws)
-            self.fsw[jz] = (f12_sky - f1_sky) * a1 / a4
-            
+            f1_sky = fnrms(hut - self.z[jz + 1], dxy, ws)
+            self.fsw[jz] = (f12_sky - f1_sky) * a_ground / a_wall
+
         # 3. Wall to Sky (fws) and Wall to Ground (fwg)
         for iz in range(N):
-            # Wall to sky
+            # Wall to sky (WRF line 4943-4952)
             f12 = fnrms(ws, dxy, hut - self.z[iz])
-            f1 = fnrms(ws, dxy, hut - self.z[iz+1])
-            a1 = (self.z[iz+1] - self.z[iz]) * dxy
-            a2 = (hut - self.z[iz+1]) * dxy
+            f1 = fnrms(ws, dxy, hut - self.z[iz + 1])
+            a2 = (hut - self.z[iz + 1]) * dxy
             a12 = (hut - self.z[iz]) * dxy
-            a4 = ws * dxy
-            self.fws[iz] = (a12 * f12 - a2 * f1) / a4
-            
-            # Wall to ground
-            f12_g = fnrms(ws, dxy, self.z[iz+1])
+            self.fws[iz] = (a12 * f12 - a2 * f1) / a_ground
+
+            # Wall to ground (WRF line 4962-4975)
+            f12_g = fnrms(ws, dxy, self.z[iz + 1])
             f1_g = fnrms(ws, dxy, self.z[iz])
             a2_g = self.z[iz] * dxy
-            a12_g = self.z[iz+1] * dxy
-            self.fwg[iz] = (a12_g * f12_g - a2_g * f1_g) / a4
-            
+            a12_g = self.z[iz + 1] * dxy
+            self.fwg[iz] = (a12_g * f12_g - a2_g * f1_g) / a_ground
+
         # 4. Sky to Ground (fsg)
         self.fsg = fprls(dxy, ws, hut)
 
     def calculate_shadowing(self, solar_zenith, solar_azimuth, canyon_direction, r_short):
         """
         Computes direct shortwave solar radiation reaching canyon road and walls.
-        Matches 'shadow_mas' and 'shade_wall' in module_sf_bep.F.
-        
+        Matches 'shadow_mas' and 'shade_wall' in module_sf_bep_bem.F:3205-3389.
+
         Parameters:
-            solar_zenith (float): Solar zenith angle [radians].
-            solar_azimuth (float): Solar hour angle or azimuth [radians].
-            canyon_direction (float): Canyon street orientation direction [radians].
-            r_short (float): Downward global solar radiation [W/m2].
-            
+            solar_zenith (float): Solar zenith angle [radians] (0 = overhead, pi/2 = horizon).
+            solar_azimuth (float): Solar azimuth angle [radians].
+            canyon_direction (float): Canyon street orientation [radians].
+            r_short (float): Downward direct shortwave radiation on horizontal surface [W/m2].
+
         Returns:
-            rsw_west (ndarray): Shortwave radiation hitting West wall, shape (nz_u,).
-            rsw_east (ndarray): Shortwave radiation hitting East wall, shape (nz_u,).
-            rs_road (float): Shortwave radiation hitting street ground road.
+            rsw_west (ndarray): Direct shortwave reaching side-1 (West) wall [W/m2], shape (nz_u,).
+            rsw_east (ndarray): Direct shortwave reaching side-2 (East) wall [W/m2], shape (nz_u,).
+            rs_road (float): Direct shortwave reaching street road [W/m2].
         """
-        # West and East are relative to canyon orientation
         N = self.nz_u
-        rsw_west = np.zeros(N)
-        rsw_east = np.zeros(N)
+        rsw_west = np.zeros(N, dtype=float)
+        rsw_east = np.zeros(N, dtype=float)
         rs_road = 0.0
-        
-        if r_short <= 0.0 or abs(np.sin(solar_zenith)) < 1.0e-10:
+
+        # Nighttime or sun at/below horizon (matching WRF: swddir == 0 or sin(zr) == 1)
+        if r_short <= 0.0 or solar_zenith >= 0.5 * np.pi - 1.0e-10 or np.cos(solar_zenith) <= 1.0e-10:
             return rsw_west, rsw_east, rs_road
-            
-        # Compute project sun-canyon angles (bbb matching Fortran)
-        # Note bbb is solar azimuth angle in horizontal projection
+
+        # Overhead sun (solar_zenith == 0): full unshaded direct beam hits road, zero on vertical walls
+        if abs(np.sin(solar_zenith)) < 1.0e-10:
+            return rsw_west, rsw_east, float(r_short)
+
         bbb = solar_azimuth
         aae = bbb - canyon_direction
         aaw = bbb - canyon_direction + np.pi
-        
+        tan_z = np.tan(solar_zenith)
+
         # Shade on walls
         for iz in range(N):
-            if self.pb[iz+1] > 0.0:
+            if self.pb[iz + 1] > 0.0:
                 for jz in range(N):
-                    # Height of shading buildings is z[jz+1] (weighted by ss[jz+1])
-                    hu = self.z[jz+1]
-                    
-                    # West wall shadow projection
+                    if self.ss[jz + 1] <= 0.0:
+                        continue
+                    hu = self.z[jz + 1]
+
+                    # Side-1 (West) wall shadow projection
                     if abs(np.sin(aae)) > 1.0e-10:
-                        x1 = min((hu - self.z[iz]) * np.tan(solar_zenith), max(0.0, self.ws / np.sin(aae)))
-                        x2 = max((hu - self.z[iz+1]) * np.tan(solar_zenith), 0.0)
+                        x1 = min((hu - self.z[iz]) * tan_z, max(0.0, self.ws / np.sin(aae)))
+                        x2 = max((hu - self.z[iz + 1]) * tan_z, 0.0)
                         rd = max(0.0, np.sin(aae) * max(0.0, x1 - x2) / self.dz_u)
-                        rsw_west[iz] += r_short * rd * self.ss[jz+1] / self.pb[iz+1]
-                        
-                    # East wall shadow projection
+                        rsw_west[iz] += r_short * rd * self.ss[jz + 1] / self.pb[iz + 1]
+
+                    # Side-2 (East) wall shadow projection
                     if abs(np.sin(aaw)) > 1.0e-10:
-                        x1 = min((hu - self.z[iz]) * np.tan(solar_zenith), max(0.0, self.ws / np.sin(aaw)))
-                        x2 = max((hu - self.z[iz+1]) * np.tan(solar_zenith), 0.0)
+                        x1 = min((hu - self.z[iz]) * tan_z, max(0.0, self.ws / np.sin(aaw)))
+                        x2 = max((hu - self.z[iz + 1]) * tan_z, 0.0)
                         rd = max(0.0, np.sin(aaw) * max(0.0, x1 - x2) / self.dz_u)
-                        rsw_east[iz] += r_short * rd * self.ss[jz+1] / self.pb[iz+1]
-                        
-        # Shade on ground road
+                        rsw_east[iz] += r_short * rd * self.ss[jz + 1] / self.pb[iz + 1]
+
+        # Shade on road ground
         if abs(np.sin(aae)) > 1.0e-10:
             wsd = abs(self.ws / np.sin(aae))
             for jz in range(N):
-                hu = self.z[jz+1]
-                rd = max(0.0, wsd - hu * np.tan(solar_zenith))
-                rs_road += r_short * rd * self.ss[jz+1] / wsd
+                if self.ss[jz + 1] <= 0.0:
+                    continue
+                hu = self.z[jz + 1]
+                rd = max(0.0, wsd - hu * tan_z)
+                rs_road += r_short * rd * self.ss[jz + 1] / wsd
         else:
-            rs_road = r_short
-            
+            # Sun aligned along canyon axis: entire road illuminated
+            rs_road = float(r_short)
+
         return rsw_west, rsw_east, rs_road
 
-    def solve_radiation_reflections(self, swdown, glw, rsw_west_init, rsw_east_init, 
-                                     rs_road_init, t_road_surf, twall_west_surf, 
-                                     twall_east_surf):
+    def solve_radiation_reflections(self, swdown, glw, rsw_west_init, rsw_east_init,
+                                    rs_road_init, t_road_surf, twall_west_surf,
+                                    twall_east_surf, swddif=0.0, twin_west_surf=None,
+                                    twin_east_surf=None, pwin=None, emwin=None, albwin=None):
         """
-        Solves for final (reflected) shortwave and longwave radiation inside the canyon.
-        Matches 'short_rad' and 'long_rad' in module_sf_bep.F.
-        
+        Solves for final (multi-reflection) shortwave and longwave radiation inside the canyon.
+        Matches 'short_rad_dd' and 'long_rad' in module_sf_bep_bem.F:3394-3663.
+
         Parameters:
-            swdown (float): Incoming solar shortwave [W/m2].
-            glw (float): Incoming atmospheric longwave [W/m2].
-            rsw_west_init (ndarray): Shadowed solar on West wall, shape (nz_u,).
-            rsw_east_init (ndarray): Shadowed solar on East wall, shape (nz_u,).
-            rs_road_init (float): Shadowed solar on road.
-            t_road_surf (float): Surface temp of road.
-            twall_west_surf (ndarray): Surface temp of West walls, shape (nz_u,).
-            twall_east_surf (ndarray): Surface temp of East walls, shape (nz_u,).
-            
+            swdown (float): Total downward shortwave radiation [W/m2] (retained for API compatibility).
+            glw (float): Downward atmospheric longwave radiation [W/m2].
+            rsw_west_init (ndarray): Direct solar on side-1 (West) wall [W/m2], shape (nz_u,).
+            rsw_east_init (ndarray): Direct solar on side-2 (East) wall [W/m2], shape (nz_u,).
+            rs_road_init (float): Direct solar on road [W/m2].
+            t_road_surf (float): Road surface temperature [K].
+            twall_west_surf (ndarray): Side-1 (West) wall outer temperatures [K], shape (nz_u,).
+            twall_east_surf (ndarray): Side-2 (East) wall outer temperatures [K], shape (nz_u,).
+            swddif (float): Downward diffuse shortwave radiation [W/m2].
+            twin_west_surf (ndarray, optional): Side-1 window temperatures [K], shape (nz_u,).
+            twin_east_surf (ndarray, optional): Side-2 window temperatures [K], shape (nz_u,).
+            pwin (float, optional): Window-to-wall area fraction.
+            emwin (float, optional): Window emissivity (default 0.9).
+            albwin (float, optional): Window shortwave albedo.
+
         Returns:
-            rsw_west (ndarray): Final solar reaching West walls.
-            rsw_east (ndarray): Final solar reaching East walls.
-            rsg (float): Final solar reaching road.
-            rlw_west (ndarray): Final longwave reaching West walls.
-            rlw_east (ndarray): Final longwave reaching East walls.
-            rlg (float): Final longwave reaching road.
+            rsw_west, rsw_east, rsg, rlw_west, rlw_east, rlg
         """
         N = self.nz_u
         M = 2 * N + 1
         sigma = 5.67e-08
-        
+
         albw = self.params["ALBB"]
         albg = self.params["ALBG"]
         emw = self.params["EPSB"]
         emg = self.params["EPSG"]
-        
-        # --- 1. Shortwave Reflections ---
-        A_sw = np.zeros((M, M))
-        B_sw = np.zeros(M)
-        
-        # West walls rows (0 to N-1)
+
+        # Effective wall+window albedo for shortwave reflections (WRF modif_rad line 2313)
+        if pwin is not None and albwin is not None:
+            albw_eff = (1.0 - pwin) * albw + pwin * albwin
+        else:
+            albw_eff = albw
+
+        # --- 1. Shortwave Reflections (WRF short_rad_dd) ---
+        A_sw = np.zeros((M, M), dtype=float)
+        B_sw = np.zeros(M, dtype=float)
+
+        # Side-1 (West) wall rows (0 .. N-1)
         for i in range(N):
             A_sw[i, i] = 1.0
             for j in range(N):
-                A_sw[i, N + j] = -albw * self.fww[j, i] * self.pb[j + 1]
+                A_sw[i, N + j] = -albw_eff * self.fww[j, i] * self.pb[j + 1]
             A_sw[i, 2 * N] = -albg * self.fgw[i]
-            B_sw[i] = rsw_west_init[i]
-            
-        # East walls rows (N to 2N-1)
+            B_sw[i] = rsw_west_init[i] + self.fsw[i] * swddif
+
+        # Side-2 (East) wall rows (N .. 2N-1)
         for i in range(N, 2 * N):
+            idx = i - N
             A_sw[i, i] = 1.0
             for j in range(N):
-                A_sw[i, j] = -albw * self.fww[j, i - N] * self.pb[j + 1]
-            A_sw[i, 2 * N] = -albg * self.fgw[i - N]
-            B_sw[i] = rsw_east_init[i - N]
-            
+                A_sw[i, j] = -albw_eff * self.fww[j, idx] * self.pb[j + 1]
+            A_sw[i, 2 * N] = -albg * self.fgw[idx]
+            B_sw[i] = rsw_east_init[idx] + self.fsw[idx] * swddif
+
         # Ground row (2N)
         for j in range(N):
-            A_sw[2 * N, j] = -albw * self.fwg[j] * self.pb[j + 1]
-            A_sw[2 * N, N + j] = -albw * self.fwg[j] * self.pb[j + 1]
+            A_sw[2 * N, j] = -albw_eff * self.fwg[j] * self.pb[j + 1]
+            A_sw[2 * N, N + j] = -albw_eff * self.fwg[j] * self.pb[j + 1]
         A_sw[2 * N, 2 * N] = 1.0
-        B_sw[2 * N] = rs_road_init
-        
-        # Solve system
+        B_sw[2 * N] = rs_road_init + self.fsg * swddif
+
         final_sw = np.linalg.solve(A_sw, B_sw)
-        
         rsw_west = final_sw[0:N]
-        rsw_east = final_sw[N:2*N]
-        rsg = final_sw[2*N]
-        
-        # --- 2. Longwave Reflections ---
-        A_lw = np.zeros((M, M))
-        B_lw = np.zeros(M)
-        
-        # West walls rows
+        rsw_east = final_sw[N:2 * N]
+        rsg = float(final_sw[2 * N])
+
+        # --- 2. Longwave Reflections (WRF long_rad with windows) ---
+        if twin_west_surf is not None and twin_east_surf is not None:
+            pwin_lw = self.params["PWIN"] if pwin is None else pwin
+            emwin_lw = 0.9 if emwin is None else emwin
+            tw_w_win = twin_west_surf
+            tw_e_win = twin_east_surf
+        else:
+            pwin_lw = 0.0
+            emwin_lw = emw
+            tw_w_win = twall_west_surf
+            tw_e_win = twall_east_surf
+
+        em_wall_eff = emw * (1.0 - pwin_lw) + emwin_lw * pwin_lw
+
+        A_lw = np.zeros((M, M), dtype=float)
+        B_lw = np.zeros(M, dtype=float)
+
+        # Side-1 (West) wall rows
         for i in range(N):
             A_lw[i, i] = 1.0
             for j in range(N):
-                A_lw[i, N + j] = -(1.0 - emw) * self.fww[j, i] * self.pb[j + 1]
+                A_lw[i, N + j] = -(1.0 - em_wall_eff) * self.fww[j, i] * self.pb[j + 1]
             A_lw[i, 2 * N] = -(1.0 - emg) * self.fgw[i]
-            
-            B_lw[i] = self.fsw[i] * glw + emg * self.fgw[i] * sigma * (t_road_surf**4)
+
+            B_lw[i] = self.fsw[i] * glw + emg * self.fgw[i] * sigma * (t_road_surf ** 4)
             for j in range(N):
-                B_lw[i] += self.pb[j + 1] * emw * sigma * self.fww[j, i] * (twall_east_surf[j]**4) + \
+                emit_e = emw * (1.0 - pwin_lw) * (twall_east_surf[j] ** 4) + \
+                         emwin_lw * pwin_lw * (tw_e_win[j] ** 4)
+                B_lw[i] += self.pb[j + 1] * sigma * self.fww[j, i] * emit_e + \
                            self.fww[j, i] * glw * (1.0 - self.pb[j + 1])
-                           
-        # East walls rows
+
+        # Side-2 (East) wall rows
         for i in range(N, 2 * N):
+            idx = i - N
             A_lw[i, i] = 1.0
             for j in range(N):
-                A_lw[i, j] = -(1.0 - emw) * self.fww[j, i - N] * self.pb[j + 1]
-            A_lw[i, 2 * N] = -(1.0 - emg) * self.fgw[i - N]
-            
-            B_lw[i] = self.fsw[i - N] * glw + emg * self.fgw[i - N] * sigma * (t_road_surf**4)
+                A_lw[i, j] = -(1.0 - em_wall_eff) * self.fww[j, idx] * self.pb[j + 1]
+            A_lw[i, 2 * N] = -(1.0 - emg) * self.fgw[idx]
+
+            B_lw[i] = self.fsw[idx] * glw + emg * self.fgw[idx] * sigma * (t_road_surf ** 4)
             for j in range(N):
-                B_lw[i] += self.pb[j + 1] * emw * sigma * self.fww[j, i - N] * (twall_west_surf[j]**4) + \
-                           self.fww[j, i - N] * glw * (1.0 - self.pb[j + 1])
-                           
+                emit_w = emw * (1.0 - pwin_lw) * (twall_west_surf[j] ** 4) + \
+                         emwin_lw * pwin_lw * (tw_w_win[j] ** 4)
+                B_lw[i] += self.pb[j + 1] * sigma * self.fww[j, idx] * emit_w + \
+                           self.fww[j, idx] * glw * (1.0 - self.pb[j + 1])
+
         # Ground row
         for j in range(N):
-            A_lw[2 * N, j] = -(1.0 - emw) * self.fwg[j] * self.pb[j + 1]
-            A_lw[2 * N, N + j] = -(1.0 - emw) * self.fwg[j] * self.pb[j + 1]
+            A_lw[2 * N, j] = -(1.0 - em_wall_eff) * self.fwg[j] * self.pb[j + 1]
+            A_lw[2 * N, N + j] = -(1.0 - em_wall_eff) * self.fwg[j] * self.pb[j + 1]
         A_lw[2 * N, 2 * N] = 1.0
-        
+
         B_lw[2 * N] = self.fsg * glw
         for j in range(N):
-            B_lw[2 * N] += emw * sigma * self.fwg[j] * self.pb[j + 1] * (twall_west_surf[j]**4 + twall_east_surf[j]**4) + \
+            emit_both = (
+                emw * (1.0 - pwin_lw) * (twall_west_surf[j] ** 4 + twall_east_surf[j] ** 4)
+                + emwin_lw * pwin_lw * (tw_w_win[j] ** 4 + tw_e_win[j] ** 4)
+            )
+            B_lw[2 * N] += sigma * self.fwg[j] * self.pb[j + 1] * emit_both + \
                            2.0 * self.fwg[j] * (1.0 - self.pb[j + 1]) * glw
-                           
-        # Solve system
+
         final_lw = np.linalg.solve(A_lw, B_lw)
-        
         rlw_west = final_lw[0:N]
-        rlw_east = final_lw[N:2*N]
-        rlg = final_lw[2*N]
-        
+        rlw_east = final_lw[N:2 * N]
+        rlg = float(final_lw[2 * N])
+
         return rsw_west, rsw_east, rsg, rlw_west, rlw_east, rlg
-        
-    def step_road(self, dt, flux_surface, swdown, glw):
+
+    def step_road(self, dt, flux_surface, swdown, glw, dir_idx=0, latent_flux=0.0, h_surface=0.0):
         """
-        Steps the road ground surface conduction.
+        Steps the road ground surface conduction for street direction `dir_idx`.
         """
         albg = self.params["ALBG"]
         epsg = self.params["EPSG"]
-        
-        # Conduction solver for diffusivity model
-        self.road.solve_conduction_diffusivity(
-            dt=dt, 
-            flux_surface=flux_surface, 
-            alb=albg, 
-            rs=swdown, 
-            em=epsg, 
-            rl=glw
+
+        self.roads[dir_idx].solve_conduction_diffusivity(
+            dt=dt,
+            flux_surface=flux_surface,
+            alb=albg,
+            rs=swdown,
+            em=epsg,
+            rl=glw,
+            latent_flux=latent_flux,
+            h_surface=h_surface,
         )
-        return self.road.temp
+        return self.roads[dir_idx].temp
