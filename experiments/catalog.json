@@ -891,23 +891,148 @@
         "audit_winter_theta0_rmse": "0.567",
         "audit_ood5k_theta0_rmse": "0.322"
       }
+    },
+    "20261127_005103_conserving_v3_opt1_3": {
+      "run_id": "20261127_005103_conserving_v3_opt1_3",
+      "tag": "conserving_v3_opt1_3",
+      "timestamp_utc": "2026-11-27T00:51:03Z",
+      "notes": "Full First-Law v3: Option 1 Analytical Thermostat/Humidistat HVAC + Option 3 Recentered/Tightened RC on clean Phase-0 200-ep dataset",
+      "winner": "ConservingPhysicsHybridModel",
+      "total_wall_seconds": 3930.89,
+      "provenance": {
+        "git_sha": "58d3518d3d",
+        "git_branch": "main",
+        "git_dirty": true,
+        "python_version": "3.13.15",
+        "torch_version": "2.14.1",
+        "numpy_version": "2.5.2",
+        "sklearn_version": "1.9.1",
+        "platform": "Windows-11-10.0.26200-SP0",
+        "cpu_count": 16,
+        "schema_version": "v1_nz15_s61_d86_o52_st11"
+      },
+      "dataset": {
+        "dataset_id": "dataset_large_consistent",
+        "sha256_12": "a87b543dc31b",
+        "path": "experiments/datasets/dataset_large_consistent.npz",
+        "splits": {
+          "train": 140,
+          "val": 30,
+          "test": 30
+        },
+        "n_days": 5.0
+      },
+      "config": {
+        "mode": "large_coupled",
+        "n_episodes": 200,
+        "n_days": 5,
+        "spinup_days": 1.5,
+        "coupled_fraction": 0.35,
+        "mlp_epochs": 45,
+        "gru_stages": [
+          {
+            "seq_len": 16,
+            "epochs": 24,
+            "steps_per_epoch": 24,
+            "lr": 0.0025,
+            "noise": 0.0
+          },
+          {
+            "seq_len": 48,
+            "epochs": 24,
+            "steps_per_epoch": 20,
+            "lr": 0.0012,
+            "noise": 0.015
+          },
+          {
+            "seq_len": 144,
+            "epochs": 18,
+            "steps_per_epoch": 16,
+            "lr": 0.0005,
+            "noise": 0.025
+          }
+        ],
+        "hgb_iter": 70,
+        "hgb_samples": 50000,
+        "pbl_days": 7,
+        "seed": 42,
+        "models_mode": "conserving"
+      },
+      "models": {
+        "ConservingPhysicsHybridModel": {
+          "arch_type": "conserving_physics_hybrid",
+          "arch_version": "conserving_physics_hybrid_v3",
+          "n_params": 68396,
+          "init_kwargs": {
+            "hidden_dim": 128,
+            "delta_scale": 0.2,
+            "dt": 300.0,
+            "use_indoor_ode": true,
+            "use_envelope_rc": true,
+            "use_analytical_hvac": true,
+            "rc_v3_bounds": true
+          },
+          "is_winner": true,
+          "train_wall_s": 3866.94,
+          "val_norm_rmse": 0.2284507304430008,
+          "best_epoch": 53,
+          "checkpoint_path": "experiments/runs/20261127_005103_conserving_v3_opt1_3/checkpoints/conserving_physics_hybrid.pt"
+        }
+      },
+      "artifacts": {
+        "run_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3",
+        "benchmark_summary_json": "experiments/runs/20261127_005103_conserving_v3_opt1_3/benchmark_summary.json",
+        "benchmark_summary_md": "experiments/runs/20261127_005103_conserving_v3_opt1_3/benchmark_summary.md",
+        "checkpoints_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3/checkpoints",
+        "plots_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3/plots",
+        "fortran_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3/fortran_export",
+        "plots": [
+          "experiments/runs/20261127_005103_conserving_v3_opt1_3/plots/model_comparison_summary.png",
+          "experiments/runs/20261127_005103_conserving_v3_opt1_3/plots/online_pbl_rollout.png",
+          "experiments/runs/20261127_005103_conserving_v3_opt1_3/plots/training_slices_latency.png"
+        ],
+        "faithfulness_audit_json": "experiments/runs/20261127_005103_conserving_v3_opt1_3/faithfulness_audit.json"
+      },
+      "fortran_export": {
+        "exported_model": "ConservingPhysicsHybridModel",
+        "parity": {
+          "max_abs_err": 0.0102996826171875,
+          "max_norm_err": 0.0005521926213987172,
+          "max_state_err": 6.103515625e-05,
+          "step0_max_norm_err": 2.6794226869242266e-05,
+          "passed": true
+        },
+        "module_path": "experiments/runs/20261127_005103_conserving_v3_opt1_3/fortran_export/module_sf_bep_bem_ml.F90",
+        "bin_path": "experiments/runs/20261127_005103_conserving_v3_opt1_3/fortran_export/bep_bem_ml_weights.bin"
+      },
+      "faithfulness_audit": {
+        "model_name": "ConservingPhysicsHybridModel",
+        "audited_utc": "2026-11-27T01:57:47Z",
+        "path": "experiments/runs/20261127_005103_conserving_v3_opt1_3/faithfulness_audit.json",
+        "audit_bt_res_pct": "7.10",
+        "audit_cool_roof_dth0_err": "0.077",
+        "audit_cool_road_ac_sign_ok": "FALSE",
+        "audit_lcz1_theta0_rmse": "0.353",
+        "audit_winter_theta0_rmse": "0.081",
+        "audit_ood5k_theta0_rmse": "0.107"
+      }
     }
   },
   "active_fortran_export": {
-    "promoted_utc": "2026-11-26T17:27:14Z",
-    "run_id": "20261126_165129_conserving_v2_consistent",
-    "tag": "conserving_v2_consistent",
+    "promoted_utc": "2026-11-27T14:59:38Z",
+    "run_id": "20261127_005103_conserving_v3_opt1_3",
+    "tag": "conserving_v3_opt1_3",
     "model_name": "ConservingPhysicsHybridModel",
     "git_sha": "58d3518d3d",
     "dataset_id": "dataset_large_consistent",
     "parity": {
-      "max_abs_err": 0.0078125,
-      "max_norm_err": 0.0003280433302279562,
-      "max_state_err": 9.1552734375e-05,
-      "step0_max_norm_err": 2.9756402000202797e-05,
+      "max_abs_err": 0.0102996826171875,
+      "max_norm_err": 0.0005521926213987172,
+      "max_state_err": 6.103515625e-05,
+      "step0_max_norm_err": 2.6794226869242266e-05,
       "passed": true
     },
-    "source_dir": "experiments/runs/20261126_165129_conserving_v2_consistent/fortran_export",
+    "source_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3/fortran_export",
     "files": [
       "bep_bem_ml_weights.bin",
       "bep_bem_ml_weights_manifest.json",

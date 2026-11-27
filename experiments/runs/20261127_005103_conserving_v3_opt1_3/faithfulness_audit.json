@@ -1,0 +1,233 @@
+{
+  "audited_utc": "2026-11-27T01:57:47Z",
+  "dataset_path": "C:\\Users\\lortizur\\Documents\\projects\\BEPBEM1D\\experiments/datasets/dataset_large_consistent.npz",
+  "diag1_params_residuals": {
+    "supported": true,
+    "bt_res_rms_ratio_pct": 7.1,
+    "bq_res_rms_ratio_pct": 14.65,
+    "rl_res_rms_Wm2": 35.97,
+    "rl_res_ratio_pct": 8.18,
+    "max_zero_col_res_Wm2": 5.7220458984375e-06,
+    "w_sw_median": [
+      0.193,
+      0.374,
+      0.376,
+      0.013
+    ],
+    "w_lw_median": [
+      0.186,
+      0.264,
+      0.475
+    ],
+    "int_scale_p50_p05_p95": [
+      0.785,
+      0.584,
+      1.158
+    ],
+    "gamma_furn_p50_p05_p95": [
+      2.464,
+      1.12,
+      10.682
+    ],
+    "rc_clamps": {
+      "c_s_road": {
+        "pct_clamped": 3.71,
+        "mult_p50": 1.484,
+        "mult_p05": 0.352,
+        "mult_p95": 3.297
+      },
+      "c_s_roof": {
+        "pct_clamped": 12.49,
+        "mult_p50": 0.498,
+        "mult_p05": 0.223,
+        "mult_p95": 1.154
+      },
+      "c_s_wall": {
+        "pct_clamped": 0.54,
+        "mult_p50": 1.176,
+        "mult_p05": 0.502,
+        "mult_p95": 3.337
+      },
+      "c_d_road": {
+        "pct_clamped": 0.0,
+        "mult_p50": 0.509,
+        "mult_p05": 0.329,
+        "mult_p95": 0.851
+      },
+      "u_sd_road": {
+        "pct_clamped": 0.0,
+        "mult_p50": 1.202,
+        "mult_p05": 0.858,
+        "mult_p95": 2.04
+      },
+      "u_deep_road": {
+        "pct_clamped": 14.22,
+        "mult_p50": 1.309,
+        "mult_p05": 0.655,
+        "mult_p95": 2.718
+      },
+      "c_d_roof": {
+        "pct_clamped": 0.21,
+        "mult_p50": 0.567,
+        "mult_p05": 0.327,
+        "mult_p95": 1.212
+      },
+      "u_sd_roof": {
+        "pct_clamped": 3.01,
+        "mult_p50": 0.981,
+        "mult_p05": 0.438,
+        "mult_p95": 1.993
+      },
+      "u_in_roof": {
+        "pct_clamped": 0.0,
+        "mult_p50": 1.077,
+        "mult_p05": 0.633,
+        "mult_p95": 1.595
+      },
+      "c_d_wall": {
+        "pct_clamped": 1.01,
+        "mult_p50": 0.635,
+        "mult_p05": 0.27,
+        "mult_p95": 1.384
+      },
+      "u_sd_wall": {
+        "pct_clamped": 3.15,
+        "mult_p50": 1.564,
+        "mult_p05": 0.882,
+        "mult_p95": 2.423
+      },
+      "u_in_wall": {
+        "pct_clamped": 0.0,
+        "mult_p50": 0.909,
+        "mult_p05": 0.597,
+        "mult_p95": 1.428
+      },
+      "u_win_in": {
+        "pct_clamped": 3.86,
+        "mult_p50": 0.693,
+        "mult_p05": 0.428,
+        "mult_p95": 1.786
+      }
+    }
+  },
+  "diag2_interventions": {
+    "Cool Roof (ALBR +0.40)": {
+      "d_theta0_truth_K": -0.708,
+      "d_theta0_emu_K": -0.785,
+      "d_ts_truth_K": -2.859,
+      "d_ts_emu_K": -2.81,
+      "d_grdflx_truth_Wm2": -16.25,
+      "d_grdflx_emu_Wm2": -11.3,
+      "d_cmac_truth_Wm2": -2.19,
+      "d_cmac_emu_Wm2": -2.72,
+      "d_tin_truth_K": 0.0,
+      "d_tin_emu_K": -0.0
+    },
+    "Cool Road (ALBG +0.30)": {
+      "d_theta0_truth_K": -0.066,
+      "d_theta0_emu_K": -0.293,
+      "d_ts_truth_K": -0.189,
+      "d_ts_emu_K": -0.902,
+      "d_grdflx_truth_Wm2": 2.34,
+      "d_grdflx_emu_Wm2": 3.03,
+      "d_cmac_truth_Wm2": 0.92,
+      "d_cmac_emu_Wm2": -1.11,
+      "d_tin_truth_K": 0.0,
+      "d_tin_emu_K": -0.0
+    },
+    "Thermostat +2K (TARGTEMP +2)": {
+      "d_theta0_truth_K": -0.087,
+      "d_theta0_emu_K": -0.111,
+      "d_ts_truth_K": 0.54,
+      "d_ts_emu_K": 0.423,
+      "d_grdflx_truth_Wm2": -9.6,
+      "d_grdflx_emu_Wm2": -7.82,
+      "d_cmac_truth_Wm2": -2.47,
+      "d_cmac_emu_Wm2": -2.73,
+      "d_tin_truth_K": 2.0,
+      "d_tin_emu_K": 2.0
+    },
+    "AC Disabled (SW_COND = 0)": {
+      "d_theta0_truth_K": -1.007,
+      "d_theta0_emu_K": -1.104,
+      "d_ts_truth_K": 4.475,
+      "d_ts_emu_K": 4.375,
+      "d_grdflx_truth_Wm2": -87.06,
+      "d_grdflx_emu_Wm2": -79.89,
+      "d_cmac_truth_Wm2": -27.6,
+      "d_cmac_emu_Wm2": -27.81,
+      "d_tin_truth_K": 17.23,
+      "d_tin_emu_K": 18.17
+    },
+    "Roof Insulation (AKSR x 0.3)": {
+      "d_theta0_truth_K": 0.046,
+      "d_theta0_emu_K": 0.048,
+      "d_ts_truth_K": 0.643,
+      "d_ts_emu_K": -0.274,
+      "d_grdflx_truth_Wm2": -19.96,
+      "d_grdflx_emu_Wm2": -10.5,
+      "d_cmac_truth_Wm2": -2.37,
+      "d_cmac_emu_Wm2": -2.58,
+      "d_tin_truth_K": 0.0,
+      "d_tin_emu_K": -0.0
+    }
+  },
+  "diag3_multi_pbl": {
+    "LCZ1_heatwave": {
+      "stable": true,
+      "theta0_rmse_K": 0.353,
+      "theta0_bias_K": -0.245,
+      "pbl_theta_rmse_K": 0.327,
+      "ts_urb_rmse_K": 0.735,
+      "cum_ac_bias_pct": -8.41
+    },
+    "LCZ2_cold_snap": {
+      "stable": true,
+      "theta0_rmse_K": 0.081,
+      "theta0_bias_K": -0.055,
+      "pbl_theta_rmse_K": 0.074,
+      "ts_urb_rmse_K": 0.442,
+      "cum_ac_bias_pct": -2.69
+    },
+    "LCZ6_dry_arid": {
+      "stable": true,
+      "theta0_rmse_K": 0.516,
+      "theta0_bias_K": -0.452,
+      "pbl_theta_rmse_K": 0.435,
+      "ts_urb_rmse_K": 0.957,
+      "cum_ac_bias_pct": -28.06
+    },
+    "LCZ8_rainy_storm": {
+      "stable": true,
+      "theta0_rmse_K": 0.082,
+      "theta0_bias_K": -0.036,
+      "pbl_theta_rmse_K": 0.07,
+      "ts_urb_rmse_K": 0.774,
+      "cum_ac_bias_pct": 35.95
+    },
+    "LCZ10_humid_monsoon": {
+      "stable": true,
+      "theta0_rmse_K": 0.078,
+      "theta0_bias_K": -0.001,
+      "pbl_theta_rmse_K": 0.063,
+      "ts_urb_rmse_K": 0.563,
+      "cum_ac_bias_pct": 13.88
+    }
+  },
+  "diag4_ood_warming": {
+    "delta_t_K": 5.0,
+    "stable_hot": true,
+    "hot_theta0_rmse_K": 0.107,
+    "hot_theta0_bias_K": -0.059,
+    "hot_ts_urb_rmse_K": 0.489,
+    "hot_cmac_bias_pct": -0.13,
+    "warming_d_theta0_truth_K": 5.097,
+    "warming_d_theta0_emu_K": 5.142,
+    "warming_d_ts_truth_K": 3.126,
+    "warming_d_ts_emu_K": 3.412,
+    "warming_d_cmac_truth_Wm2": 4.97,
+    "warming_d_cmac_emu_Wm2": 5.02
+  },
+  "run_id": "20261127_005103_conserving_v3_opt1_3",
+  "model_name": "ConservingPhysicsHybridModel"
+}

@@ -56,7 +56,27 @@ mamba.bat run -p ./env python -m bep_bem_offline.ml.catalog audit --run <run_id>
 ### M5 · 4-Part Physical Faithfulness Audit (`2026-11-26`)
 * **Artifact:** [`runs/20261126_165129_conserving_v2_consistent/faithfulness_audit.json`](runs/20261126_165129_conserving_v2_consistent/faithfulness_audit.json) (implemented permanently in `bep_bem_offline/ml/faithfulness.py`).
 * **Strengths Confirmed:** Analytical physics carries ~90% of `b_t` (`db_t_res` = `10.28%`); 9/13 RC parameters have `0%` clamping; Cool Roof (`-0.81` vs `-0.71 K`) & Thermostat `+2 K` (`-0.12` vs `-0.09 K`, `+1.87` vs `+2.00 K` $T_{\text{in}}$) interventions match truth; 5/5 multi-LCZ/regime coupled PBL runs stable (`0.087–0.202 K` on LCZ 6/8/10); `+5 K` OOD warming tracks $\Delta \theta_0$ at `+4.98` vs `+5.10 K`.
-* **Actionable Gaps Identified for Planned `conserving_physics_hybrid_v3`:**
-  1. **Analytical Thermostat HVAC Law:** Fixes `LCZ 1` high-rise AC underprediction (`-30.9%`, `0.762 K` $\theta_0$), `LCZ 2` winter heating (`-50.3%`, `3.15 K` $T_s$), OOD `+5 K` AC sub-linear scaling (`+2.75` vs `+4.97 W/m²`), and rainy deadband AC leakage.
-  2. **Analytical 2D Canyon Radiosity:** Fixes Cool Road (`ALBG +0.30`) missing wall/window multiple reflections (`-1.94` vs `+0.92 W/m²` AC) and lowers `35.9 W/m²` `rl_res`.
-  3. **RC Recentering & Tightening:** Raise wall skin baseline (`0.015 m -> 0.04 m`) to clear `c_s_wall` `13.5%` clamping and tighten conductance bounds to sharpen roof-insulation skin sensitivity.
+* **Actionable Gaps Identified for `conserving_physics_hybrid_v3`:**
+  1. **Analytical Thermostat HVAC Law (Option 1):** Fixes `LCZ 1` high-rise AC underprediction (`-30.9%`, `0.762 K` $\theta_0$), `LCZ 2` winter heating (`-50.3%`, `3.15 K` $T_s$), OOD `+5 K` AC sub-linear scaling (`+2.75` vs `+4.97 W/m²`), and rainy deadband AC leakage.
+  2. **Analytical 2D Canyon Radiosity (Option 2 — deferred to v4):** Fixes Cool Road (`ALBG +0.30`) missing wall/window multiple reflections (`-1.94` vs `+0.92 W/m²` AC) and lowers `35.9 W/m²` `rl_res`.
+  3. **RC Recentering & Tightening (Option 3):** Raise wall skin baseline (`0.015 m -> 0.04 m`) to clear `c_s_wall` `13.5%` clamping and tighten conductance bounds (`exp(±1.0)`) to sharpen conduction sensitivity.
+
+### M6 · `conserving_physics_hybrid_v3` (Options 1 + 3) Benchmark & Faithfulness Comparison (`2026-11-27`)
+* **Run:** `20261127_005103_conserving_v3_opt1_3` (`conserving_physics_hybrid_v3`, `68,396` params, `dataset_large_consistent`, **Promoted Active WRF Export**).
+* **Implementation:** Added `use_analytical_hvac=True` (free-floating $T_{\text{in}}^{\text{free}}, q_{\text{in}}^{\text{free}}$ + rate-capped `0.001 K/s` / `1e-6 kg/kg/s` analytical cooling/heating/dehumidification + `pb`-anchored `softmax` vertical rejection) and `rc_v3_bounds=True` (`0.040 m` wall skin, `8.0/4.0` physically centered conductances clamped `exp(±1.0)`, capacities `exp(±1.5)`), mirrored identically in Pure-Fortran 90 (`module_sf_bep_bem_ml.F90`).
+* **Verified Gains (`v2 → v3` on Identical Clean Phase-0 Dataset):**
+  * **Open-Loop Test (`30 eps × 5 d`):** Norm-RMSE `0.5201 → 0.3721` (**-28.5%**), $H_{\text{can}}$ `32.41 → 26.51 W/m²` (Night `22.37 → 19.73`), $H_{\text{ac}}$ `17.76 → 12.97 W/m²`, $C_{\text{AC}}$ `3.97 → 2.77 W/m²` ($R^2$: `0.639 → 0.825`, bias `+0.002`), $T_{s,\text{urb}}$ `1.332 → 1.283 K`, EB RMSE **`1.64e-5 W/m²`**, COP violations **`0.0%`**.
+  * **Online 7-Day LCZ 2 Coupled PBL:** $\theta_0$ `0.216 → 0.170 K` (**#1 overall on leaderboard**), PBL $\theta(z)$ `0.206 → 0.157 K`, $T_{s,\text{urb}}$ `0.615 → 0.448 K` (Night `0.708 → 0.215 K`), Cum. AC bias `-4.70% → -1.99%`, Speed `8.58 μs/col` (`459×` vs Python).
+  * **4-Part Faithfulness Audit ([`faithfulness_audit.json`](runs/20261127_005103_conserving_v3_opt1_3/faithfulness_audit.json)):**
+    * `db_t_res` share `10.28% → 7.10%`; `c_s_wall` clamping `13.46% → 0.54%` (median `1.18×`).
+    * `LCZ 2 / Winter Cold Snap`: $\theta_0$ `0.567 → 0.081 K` (**7×**), $T_{s,\text{urb}}$ `3.148 → 0.442 K` (**7×**), AC/Heating bias `-50.3% → -2.69%` (**19×**).
+    * `LCZ 1 / Heatwave`: $\theta_0$ `0.762 → 0.353 K`, AC bias `-30.9% → -8.41%`.
+    * `LCZ 8 / Rainy Storm`: $\theta_0$ `0.119 → 0.082 K`, deadband AC leakage `+477% → +36%`.
+    * `OOD +5 K Extreme Heatwave`: $\theta_0$ `0.322 → 0.107 K` (**3×**), AC bias `-10.97% → -0.13%` (**84×**), $\Delta C_{\text{AC}}$ **`+5.02` vs `+4.97 W/m²`** (99% exact!).
+    * Counterfactuals: `AC Disabled` $\Delta \theta_0$ `-1.10` vs `-1.01 K` (v2 `-1.72 K`), `Thermostat +2 K` $\Delta T_{\text{in}}$ `+2.00` vs `+2.00 K`, `Cool Roof` $\Delta T_s$ `-2.81` vs `-2.86 K`.
+  * **Pure-Fortran 90 Parity:** Step-0 **`2.679e-05`** (`< 5e-5`), state **`6.104e-05 K`** (`≤ 2` ULPs at `300 K`), 32-step `5.522e-04` (`3.07e-10 kg/kg/s` on `b_q[2]`) — `PASS`.
+  * **Promoted Figures:**
+    * [`figures/v3_diurnal_wrf_outputs_open_loop.png`](figures/v3_diurnal_wrf_outputs_open_loop.png)
+    * [`figures/v3_diurnal_coupled_pbl_regimes.png`](figures/v3_diurnal_coupled_pbl_regimes.png)
+    * [`figures/v3_faithfulness_and_ood_comparison.png`](figures/v3_faithfulness_and_ood_comparison.png)
+  * **Remaining Gaps for Planned `v4`:** Cool-road multiple canyon reflections (Option 2; AC delta `-1.11` vs `+0.92 W/m²`), `LCZ 6 / dry_arid` AC underprediction (`-28.1%`, `0.516 K` $\theta_0$), and `u_deep_road` `14.2%` upper clamping.

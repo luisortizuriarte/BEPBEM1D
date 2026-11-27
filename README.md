@@ -5,7 +5,9 @@ A standalone, object-oriented 1D offline Python implementation of the **Building
 This repository supports:
 1. Standalone offline scientific experiments and WRF v4.8.0 validation across **USGS categories 1–3**, **WUDAPT Local Climate Zones (LCZ 1–10 + LCZ 11 Asphalt)**, and **continuous urban morphology** (`lp`, `lb`, `h_mean`, `h_std`, `FRC_URB`).
 2. **Closed-loop online 1D coupled PBL testing** (`PBLColumn1D`) to verify multi-day numerical stability before deploying into 3D WRF.
-3. **Physically constrained stateful ML emulators** (`HybridPhysicsGRU`, `ReducedStateMLP`) benchmarked against baselines (`Climatology`, `InstantaneousMLP`, `LaggedTabular HGB`) with curriculum multi-step rollout training and automatic export to **zero-dependency, MPI-safe, tile-batched Fortran 90** (`fortran/module_sf_bep_bem_ml.F90`).
+3. **First-Law energy-conserving physics-hybrid ML emulators** (`ConservingPhysicsHybridModel` `v1–v3`, `PhysicsHybridModel`) benchmarked against stateful and stateless baselines (`HybridPhysicsGRU`, `ReducedStateMLP`, `InstantaneousMLP`, `LaggedTabular HGB`, `Climatology`) with curriculum multi-step rollout training, 4-part physical faithfulness auditing, and automatic export to **zero-dependency, MPI-safe, tile-batched Fortran 90** (`fortran/module_sf_bep_bem_ml.F90`).
+
+> **New to this repository?** Start with the high-level conceptual guide in **[`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md)** for a plain-English walkthrough of both the physics-based modules and the AI emulation system.
 
 ---
 
@@ -24,20 +26,28 @@ BEPBEM1D/
 │   ├── model.py              # BepBem1DModel, Louis (1979) fluxes, upward_rad & conservative grid mapping
 │   ├── pbl_column.py         # 1D BouLac-inspired coupled PBL vertical diffusion testbed
 │   └── ml/                   # End-to-end ML emulation, cataloging & Fortran export subpackage
-│       ├── catalog.py        # Experiment catalog, self-describing checkpoints, dataset registry & leaderboard
+│       ├── catalog.py        # Experiment catalog, architecture registry, dataset registry & leaderboard
 │       ├── schema.py         # Canonical 15-level (0-75 m) WRF tensor contract & leak-free FeatureScaler
-│       ├── data_gen.py       # Multi-regime weather + LCZ/LHS morphology generator & external forcing adapter
+│       ├── data_gen.py       # Multi-regime weather + LCZ/LHS morphology generator & coupled-PBL episodes
 │       ├── baselines.py      # Climatology, InstantaneousMLP, and Lagged HistGradientBoosting baselines
-│       ├── models.py         # PhysicsOutputHead, HybridPhysicsGRU, ReducedStateMLP & PBL drop-in wrappers
+│       ├── models.py         # ConservingPhysicsHybridModel (v1-v3), PhysicsHybridModel, GRU/MLP & PBL wrappers
+│       ├── conservation.py   # First-Law energy/mass/COP conservation auditing & Phase-0 diagnostics
+│       ├── faithfulness.py   # 4-part parameter, counterfactual, multi-LCZ & OOD +5 K faithfulness audits
 │       ├── train.py          # Curriculum multi-step autoregressive rollout trainer & physics-informed loss
 │       ├── evaluate.py       # Open-loop, slice-based, bootstrap CI, 1D coupled PBL & CPU latency benchmarks
 │       └── fortran_export.py # Flat IEEE-754 binary serializer, Fortran 90 generator & parity verifier
+├── docs/                     # High-level conceptual & WRF technical documentation
+│   ├── SYSTEM_OVERVIEW.md    # End-to-end conceptual guide (physics core -> AI hybrid -> WRF Fortran export)
+│   └── urban_parameterization_doc.md # WRF v4.8.0 BEP & BEP_BEM equations and Fortran call flow
 ├── experiments/              # Structured ML experiment catalog (datasets, immutable runs, leaderboard)
-│   ├── catalog.csv           # Append-only structured metrics & provenance ledger (1 row per run x model)
-│   ├── catalog.json          # Machine-readable catalog index (datasets, runs, active WRF export)
+│   ├── ARCHITECTURES.md      # Auto-generated architecture lineage, constraints & known gaps
+│   ├── RESEARCH_LOG.md       # Chronological R&D hypotheses, milestones & decisions
+│   ├── catalog.csv           # Append-only structured metrics, conservation & audit ledger
+│   ├── catalog.json          # Machine-readable catalog index (datasets, runs, audits, active export)
 │   ├── LEADERBOARD.md        # Auto-generated directory map, dataset table & ranked leaderboard
 │   ├── datasets/             # Fingerprinted reusable .npz datasets (gitignored) + *_meta.json
-│   └── runs/                 # Immutable timestamped runs (<run_id>/checkpoints, plots, fortran_export)
+│   ├── figures/              # Presentation & cross-run comparison figures
+│   └── runs/                 # Immutable timestamped runs (<run_id>/checkpoints, plots, audits, fortran_export)
 ├── fortran/                  # Active/promoted pure-Fortran 90 WRF drop-in export + ACTIVE_EXPORT.json
 │   ├── module_sf_bep_bem_ml.F90
 │   ├── test_parity.F90
@@ -127,7 +137,7 @@ Manages urban morphology, thermal/radiative properties, and HVAC schedules from 
 ### Pure-Fortran 90 WRF Substitution (`fortran/module_sf_bep_bem_ml.F90`)
 Standalone, zero-dependency, MPI-safe Fortran 90 module exposing `bep_bem_ml_init`, `bep_bem_ml_init_state`, and tile-batched `bep_bem_ml_step_tile` (`MATMUL` + hard `PhysicsOutputHead` constraints), designed to pair with WRF's analytical BEP drag/geometry and conservative `interpol`/`urban_meso` grid mapping.
 
-For full ML model architecture equations, tensor schemas, hard physical constraints, conservation analysis, curriculum rollout training, and Fortran export details, see **[`bep_bem_offline/ml/README.md`](bep_bem_offline/ml/README.md)** (and ranked run benchmarks in **[`experiments/LEADERBOARD.md`](experiments/LEADERBOARD.md)**).
+For a high-level conceptual walkthrough of the entire physics + AI system, see **[`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md)**. For full ML model architecture equations, tensor schemas, hard physical constraints, conservation analysis, curriculum rollout training, and Fortran export details, see **[`bep_bem_offline/ml/README.md`](bep_bem_offline/ml/README.md)** (and ranked run benchmarks in **[`experiments/LEADERBOARD.md`](experiments/LEADERBOARD.md)** and **[`experiments/ARCHITECTURES.md`](experiments/ARCHITECTURES.md)**).
 
 *Note: Optional WRF v4.8.0 extensions—rooftop PV panels and vegetated green roofs—remain planned future extensions.*
 

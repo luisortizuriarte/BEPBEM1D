@@ -7,6 +7,8 @@
   "state_dim": 11,
   "use_indoor_ode": true,
   "use_envelope_rc": true,
+  "use_analytical_hvac": true,
+  "rc_v3_bounds": true,
   "nz_canopy": 15,
   "d_static": 61,
   "d_dyn": 86,

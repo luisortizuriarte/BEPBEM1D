@@ -30,9 +30,9 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 
 ## 2. Active Promoted WRF Fortran 90 Export (`fortran/`)
 
-- **Source Run:** `20261126_165129_conserving_v2_consistent` (tag: `conserving_v2_consistent`)
+- **Source Run:** `20261127_005103_conserving_v3_opt1_3` (tag: `conserving_v3_opt1_3`)
 - **Exported Model:** `ConservingPhysicsHybridModel` | **Dataset:** `dataset_large_consistent` | **Git SHA:** `58d3518d3d`
-- **Binary Parity Max Norm Err:** `3.280e-04` (step-0 `2.976e-05`) | **Promoted UTC:** `2026-11-26T17:27:14Z`
+- **Binary Parity Max Norm Err:** `5.522e-04` (step-0 `2.679e-05`) | **Promoted UTC:** `2026-11-27T14:59:38Z`
 - **Provenance Pointer:** `fortran/ACTIVE_EXPORT.json`
 
 ## 3. Registered Datasets (`experiments/datasets/`)
@@ -50,6 +50,7 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 
 | Run ID | Arch Version | Params | Dataset | Val Norm | Test $H_{\text{can}}$ [W/m²] | Test $T_s$ [K] | Test $C_{\text{AC}}$ [W/m²] | EB RMSE [W/m²] | COP Viol [%] | PBL $\theta_0$ RMSE [K] | PBL $\theta_0$ Bias [K] | PBL AC Bias [%] | 10k Speed [μs/col] | Winner |
 | :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `20261127_005103_conserving_v3_opt1_3` | `conserving_physics_hybrid_v3` | 68,396 | `dataset_large_consistent` | 0.2285 | 26.51 | 1.283 | 2.77 | 0.00 | 0.00 | 0.170 | -0.139 | -1.99 | 8.58 | **YES** |
 | `20261123_155827_large_200ep_physics_hybrid` | `reduced_state_mlp_v1` | 41,627 | `dataset_large_coupled` | 0.7375 | 219.71 | 3.666 | 3.62 | — | — | 0.197 | -0.143 | 6.36 | 2.36 |  |
 | `20261126_165129_conserving_v2_consistent` | `conserving_physics_hybrid_v2` | 68,396 | `dataset_large_consistent` | 0.2517 | 32.41 | 1.332 | 3.97 | 0.00 | 0.00 | 0.216 | -0.174 | -4.70 | 17.55 | **YES** |
 | `20261123_155827_large_200ep_physics_hybrid` | `physics_hybrid_v1` | 65,558 | `dataset_large_coupled` | 0.5621 | 213.31 | 2.791 | 3.65 | — | — | 0.340 | -0.004 | -2.09 | 8.50 | **YES** |
@@ -74,11 +75,13 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 | Run ID | Arch Version | `db_t_res` Share [%] | Cool Roof $|\Delta\theta_0|$ Err [K] | Cool Road AC Sign OK | LCZ 1 Heatwave $\theta_0$ [K] | Winter Cold Snap $\theta_0$ [K] | OOD `+5 K` $\theta_0$ [K] |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `20261126_165129_conserving_v2_consistent` | `conserving_physics_hybrid_v2` | 10.28 | 0.103 | FALSE | 0.762 | 0.567 | 0.322 |
+| `20261127_005103_conserving_v3_opt1_3` | `conserving_physics_hybrid_v3` | 7.10 | 0.077 | FALSE | 0.353 | 0.081 | 0.107 |
 
 ## 6. Run History & Provenance (`experiments/runs/`)
 
 | Run ID | Timestamp (UTC) | Git SHA | Dataset | Winner | Wall Time [s] | Parity | Notes |
 | :--- | :---: | :---: | :--- | :--- | :---: | :---: | :--- |
+| `20261127_005103_conserving_v3_opt1_3` | 2026-11-27T00:51:03Z | `58d3518d3d*` | `dataset_large_consistent` | **ConservingPhysicsHybridModel** | 3930.89 | `5.52e-04` | Full First-Law v3: Option 1 Analytical Thermostat/Humidistat HVAC + Option 3 Recentered/Tightened RC on clean Phase-0 200-ep dataset |
 | `20261126_165129_conserving_v2_consistent` | 2026-11-26T16:51:29Z | `58d3518d3d*` | `dataset_large_consistent` | **ConservingPhysicsHybridModel** | 2146.61 | `3.28e-04` | Full First-Law ConservingPhysicsHybridModel v2 (Robin Predictor-Corrector A+B+C+D1-4way+D2+D3) on clean Phase-0 200-ep dataset |
 | `20261126_144826_conserving_full_first_law` | 2026-11-26T14:48:26Z | `58d3518d3d*` | `dataset_large_coupled` | **ConservingPhysicsHybridModel** | 4265.55 | `1.17e-04` | Full First-Law ConservingPhysicsHybridModel (A+B+C+D1+D2+D3) on 200-ep coupled dataset |
 | `20261123_155827_large_200ep_physics_hybrid` | 2026-11-23T15:58:27Z | `58d3518d3d*` | `dataset_large_coupled` | **PhysicsHybridModel** | 11441.08 | `2.89e-05` | 200 eps x 5d (35% coupled PBL, stratified extremes) + PhysicsHybridModel (Options 2+3+4) |

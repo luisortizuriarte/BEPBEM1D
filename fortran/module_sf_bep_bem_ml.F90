@@ -20,7 +20,7 @@ module module_sf_bep_bem_ml
   private
 
   public :: NZ_CANOPY, D_STATIC, D_DYN, D_OUT, D_STATE_ML
-  public :: bep_bem_ml_init, bep_bem_ml_init_state, bep_bem_ml_step_tile
+  public :: bep_bem_ml_init, bep_bem_ml_init_state, bep_bem_ml_step_tile, bep_bem_ml_get_y_std
 
   integer,  parameter :: NZ_CANOPY   = 15
   integer,  parameter :: D_STATIC    = 61
@@ -32,8 +32,10 @@ module module_sf_bep_bem_ml
   integer,  parameter :: IN_DIM      = 182
   integer,  parameter :: RAW_OUT_DIM = 49
   integer,  parameter :: RAW_ENV_DIM = 22
-  logical,  parameter :: USE_INDOOR_ODE  = .true.
-  logical,  parameter :: USE_ENVELOPE_RC = .true.
+  logical,  parameter :: USE_INDOOR_ODE      = .true.
+  logical,  parameter :: USE_ENVELOPE_RC     = .true.
+  logical,  parameter :: USE_ANALYTICAL_HVAC = .true.
+  logical,  parameter :: RC_V3_BOUNDS        = .true.
   real(sp), parameter :: DELTA_SCALE = 0.20000000_sp
   real(sp), parameter :: DT_URB      = 300.0000_sp
   real(sp), parameter :: DZ_U        = 5.0000_sp
@@ -88,6 +90,16 @@ contains
     real(sp), intent(in) :: x
     skin_mult = exp(max(-2.0_sp, min(2.0_sp, x)))
   end function skin_mult
+
+  pure elemental real(sp) function cap_mult(x)
+    real(sp), intent(in) :: x
+    cap_mult = exp(max(-1.5_sp, min(1.5_sp, x)))
+  end function cap_mult
+
+  pure elemental real(sp) function cond_mult(x)
+    real(sp), intent(in) :: x
+    cond_mult = exp(max(-1.0_sp, min(1.0_sp, x)))
+  end function cond_mult
 
   pure subroutine softmax_n(n_len, x, w)
     integer,  intent(in)  :: n_len
@@ -162,6 +174,11 @@ contains
     sens_d = (a11 * u_back) / det
     u_eff  = u_back * (1.0_sp - sens_d)
   end subroutine solve_rc_2node_delta
+
+  subroutine bep_bem_ml_get_y_std(y_std_out)
+    real(sp), intent(out) :: y_std_out(D_OUT)
+    y_std_out = y_std
+  end subroutine bep_bem_ml_get_y_std
 
   subroutine bep_bem_ml_init(filename, ierr)
     character(len=*), intent(in)  :: filename
@@ -257,6 +274,9 @@ contains
     real(sp) :: dx_rs, dx_rd, dummy1, dummy2, dummy3
     real(sp) :: dx_fs0, dx_fd0, s_fs, s_fd, u_eff_r, dx_ws0, dx_wd0, s_ws, s_wd, u_eff_w
     real(sp) :: q_env0, dx_in, dq_in, dx_fs, dx_fd, dx_ws, dx_wd, t_in_nx, q_in_nx, bt_v, bq_v
+    real(sp) :: ac_gate, t_hi, t_lo, t_tgt_c, t_tgt_h, q_tgt_d, c_in_eff, ql_in_eff
+    real(sp) :: rhs_fr, t_in_fr, q_in_fr, q_cool_p, q_heat_p, q_heat_rm, m_dehum, is_cool
+    real(sp) :: ac_lgt(NZ_CANOPY), w_ac(NZ_CANOPY), w_ac_sum
     integer  :: i, k
 
     do i = 1, n_urb
@@ -458,14 +478,25 @@ contains
       mean_bt = sum((raw_i(1:NZ_CANOPY) * y_std(1:NZ_CANOPY)) * (m_tq * vol_wt)) / w_sum
       mean_bq = sum((raw_i(NZ_CANOPY+1:2*NZ_CANOPY) * y_std(NZ_CANOPY+1:2*NZ_CANOPY)) * (m_tq * vol_wt)) / w_sum
 
-      h_ac_out   = sum(b_ac_arr * vol_wt * CP_U)
-      c_ac_cool  = h_ac_out / (cop + 1.0_sp)
-      q_cool_rm  = (cop / (cop + 1.0_sp)) * h_ac_out
-      g_heat     = sigmoid((targ - gap + 1.0_sp) - t_in_n)
-      g_cool     = sigmoid(t_in_n - (targ + gap - 1.0_sp))
-      c_ac_heat  = softplus4(raw_i(3*NZ_CANOPY + 3)) * y_std(50) * ac_en * g_heat
-      c_ac_dehum = softplus4(raw_i(3*NZ_CANOPY + 4)) * 2.0_sp * ac_en * g_cool
-      cm_ac      = c_ac_cool + c_ac_dehum + c_ac_heat
+      ac_gate = ac_en * max(0.0_sp, min(1.0_sp, ac_frac))
+      if (.not. USE_ANALYTICAL_HVAC) then
+        h_ac_out   = sum(b_ac_arr * vol_wt * CP_U)
+        c_ac_cool  = h_ac_out / (cop + 1.0_sp)
+        q_cool_rm  = (cop / (cop + 1.0_sp)) * h_ac_out
+        g_heat     = sigmoid((targ - gap + 1.0_sp) - t_in_n)
+        g_cool     = sigmoid(t_in_n - (targ + gap - 1.0_sp))
+        c_ac_heat  = softplus4(raw_i(3*NZ_CANOPY + 3)) * y_std(50) * ac_en * g_heat
+        q_heat_rm  = c_ac_heat
+        c_ac_dehum = softplus4(raw_i(3*NZ_CANOPY + 4)) * 2.0_sp * ac_en * g_cool
+        m_dehum    = cop * c_ac_dehum
+        cm_ac      = c_ac_cool + c_ac_dehum + c_ac_heat
+      else
+        t_hi    = targ + gap
+        t_lo    = targ - gap
+        t_tgt_c = max(t_hi, t_in_n - 0.001_sp * DT_URB)
+        t_tgt_h = min(t_lo, t_in_n + 0.001_sp * DT_URB)
+        q_tgt_d = max(0.010_sp, q_in_n - 1.0e-6_sp * DT_URB)
+      end if
 
       if (sw_tot > 1.0e-6_sp) then
         rs_abs = sw_tot * sigmoid(raw_i(3*NZ_CANOPY + 1))
@@ -482,22 +513,41 @@ contains
       pb_sum_cl   = max(sum(pb_c), 0.2_sp)
       wall_area_f = max(2.0_sp * pb_sum_cl * DZ_U / max(ws + bs, 1.0_sp), 0.05_sp)
 
-      c_s_g  = max(street_f * capg * (0.015_sp * skin_mult(env_i(8))),  1.5e3_sp)
-      c_d_g  = max(street_f * capg * (0.50_sp  * pos_mult(env_i(9))),   1.0e4_sp)
-      u_sd_g = street_f * aksg * (4.0_sp * pos_mult(env_i(10)))
-      u_dp_g = street_f * aksg * (2.0_sp * pos_mult(env_i(11)))
+      if (RC_V3_BOUNDS) then
+        c_s_g  = max(street_f * capg * (0.015_sp * cap_mult(env_i(8))),  1.5e3_sp)
+        c_d_g  = max(street_f * capg * (0.50_sp  * cap_mult(env_i(9))),  1.0e4_sp)
+        u_sd_g = street_f * aksg * (8.0_sp * cond_mult(env_i(10)))
+        u_dp_g = street_f * aksg * (4.0_sp * cond_mult(env_i(11)))
 
-      c_s_r  = max(plan_f * capr * (0.015_sp * skin_mult(env_i(12))), 1.5e3_sp)
-      c_d_r  = max(plan_f * capr * (0.25_sp  * pos_mult(env_i(13))),  1.0e4_sp)
-      u_sd_r = plan_f * aksr * (4.0_sp * pos_mult(env_i(14)))
-      u_in_r = plan_f * (3.0_sp * pos_mult(env_i(15)))
+        c_s_r  = max(plan_f * capr * (0.015_sp * cap_mult(env_i(12))), 1.5e3_sp)
+        c_d_r  = max(plan_f * capr * (0.25_sp  * cap_mult(env_i(13))), 1.0e4_sp)
+        u_sd_r = plan_f * aksr * (8.0_sp * cond_mult(env_i(14)))
+        u_in_r = plan_f * (3.0_sp * cond_mult(env_i(15)))
 
-      c_s_w  = max(wall_area_f * capb * (0.015_sp * skin_mult(env_i(16))), 1.5e3_sp)
-      c_d_w  = max(wall_area_f * capb * (0.22_sp  * pos_mult(env_i(17))),  1.0e4_sp)
-      u_sd_w = wall_area_f * aksb * (4.0_sp * pos_mult(env_i(18)))
-      u_in_w = wall_area_f * (3.0_sp * pos_mult(env_i(19)))
+        c_s_w  = max(wall_area_f * capb * (0.040_sp * cap_mult(env_i(16))), 1.5e3_sp)
+        c_d_w  = max(wall_area_f * capb * (0.22_sp  * cap_mult(env_i(17))), 1.0e4_sp)
+        u_sd_w = wall_area_f * aksb * (8.0_sp * cond_mult(env_i(18)))
+        u_in_w = wall_area_f * (3.0_sp * cond_mult(env_i(19)))
 
-      u_win_in  = wall_area_f * max(pwin, 0.01_sp) * (4.0_sp * pos_mult(env_i(20)))
+        u_win_in = wall_area_f * max(pwin, 0.01_sp) * (4.0_sp * cond_mult(env_i(20)))
+      else
+        c_s_g  = max(street_f * capg * (0.015_sp * skin_mult(env_i(8))),  1.5e3_sp)
+        c_d_g  = max(street_f * capg * (0.50_sp  * pos_mult(env_i(9))),   1.0e4_sp)
+        u_sd_g = street_f * aksg * (4.0_sp * pos_mult(env_i(10)))
+        u_dp_g = street_f * aksg * (2.0_sp * pos_mult(env_i(11)))
+
+        c_s_r  = max(plan_f * capr * (0.015_sp * skin_mult(env_i(12))), 1.5e3_sp)
+        c_d_r  = max(plan_f * capr * (0.25_sp  * pos_mult(env_i(13))),  1.0e4_sp)
+        u_sd_r = plan_f * aksr * (4.0_sp * pos_mult(env_i(14)))
+        u_in_r = plan_f * (3.0_sp * pos_mult(env_i(15)))
+
+        c_s_w  = max(wall_area_f * capb * (0.015_sp * skin_mult(env_i(16))), 1.5e3_sp)
+        c_d_w  = max(wall_area_f * capb * (0.22_sp  * pos_mult(env_i(17))),  1.0e4_sp)
+        u_sd_w = wall_area_f * aksb * (4.0_sp * pos_mult(env_i(18)))
+        u_in_w = wall_area_f * (3.0_sp * pos_mult(env_i(19)))
+
+        u_win_in = wall_area_f * max(pwin, 0.01_sp) * (4.0_sp * pos_mult(env_i(20)))
+      end if
       int_scale = 0.5_sp + 1.0_sp * sigmoid(env_i(21))
       gamma_f   = 1.0_sp + 15.0_sp * sigmoid(env_i(22))
 
@@ -589,9 +639,18 @@ contains
                                   dx_ws0_p, dx_wd0_p, s_ws_p, s_wd_p, u_eff_wp)
 
         if (USE_INDOOR_ODE) then
-          dx_in_p = (DT_URB * (u_in_r * ((t_fd_n + dx_fd0_p) - t_in_n) + u_in_w * ((t_wi_n + dx_wd0_p) - t_in_n) &
-                    + u_win_in * (t_win_n - t_in_n) + q_vt0 + q_sw_in + q_int_u - q_cool_rm + c_ac_heat)) / &
-                    (c_in_urb + DT_URB * (u_eff_rp + u_eff_wp + u_win_in + k_vt))
+          c_in_eff = c_in_urb + DT_URB * (u_eff_rp + u_eff_wp + u_win_in + k_vt)
+          if (USE_ANALYTICAL_HVAC) then
+            rhs_fr  = u_in_r * ((t_fd_n + dx_fd0_p) - t_in_n) + u_in_w * ((t_wi_n + dx_wd0_p) - t_in_n) &
+                      + u_win_in * (t_win_n - t_in_n) + q_vt0 + q_sw_in + q_int_u
+            t_in_fr = t_in_n + (DT_URB * rhs_fr) / c_in_eff
+            q_cool_p = ac_gate * (c_in_eff / DT_URB) * max(0.0_sp, t_in_fr - t_tgt_c)
+            q_heat_p = ac_gate * (c_in_eff / DT_URB) * max(0.0_sp, t_tgt_h - t_in_fr)
+            dx_in_p = (DT_URB * (rhs_fr - q_cool_p + q_heat_p)) / c_in_eff
+          else
+            dx_in_p = (DT_URB * (u_in_r * ((t_fd_n + dx_fd0_p) - t_in_n) + u_in_w * ((t_wi_n + dx_wd0_p) - t_in_n) &
+                      + u_win_in * (t_win_n - t_in_n) + q_vt0 + q_sw_in + q_int_u - q_cool_rm + q_heat_rm)) / c_in_eff
+          end if
         else
           dx_in_p = raw_s(8)
         end if
@@ -662,12 +721,58 @@ contains
       q_env0 = u_in_r * ((t_fd_n + dx_fd0) - t_in_n) + u_in_w * ((t_wi_n + dx_wd0) - t_in_n) &
                + u_win_in * (t_win_n - t_in_n)
       if (USE_INDOOR_ODE) then
-        dx_in = (DT_URB * (q_env0 + q_vt0 + q_sw_in + q_int_u - q_cool_rm + c_ac_heat)) / &
-                (c_in_urb + DT_URB * (u_eff_r + u_eff_w + u_win_in + k_vt))
-        dq_in = (DT_URB * (m_v0 + m_int_u - cop * c_ac_dehum)) / (ql_in_urb + DT_URB * k_vq)
+        c_in_eff  = c_in_urb + DT_URB * (u_eff_r + u_eff_w + u_win_in + k_vt)
+        ql_in_eff = ql_in_urb + DT_URB * k_vq
+        if (USE_ANALYTICAL_HVAC) then
+          rhs_fr    = q_env0 + q_vt0 + q_sw_in + q_int_u
+          t_in_fr   = t_in_n + (DT_URB * rhs_fr) / c_in_eff
+          q_cool_rm = ac_gate * (c_in_eff / DT_URB) * max(0.0_sp, t_in_fr - t_tgt_c)
+          q_heat_rm = ac_gate * (c_in_eff / DT_URB) * max(0.0_sp, t_tgt_h - t_in_fr)
+          dx_in     = (DT_URB * (rhs_fr - q_cool_rm + q_heat_rm)) / c_in_eff
+
+          q_in_fr = q_in_n + (DT_URB * (m_v0 + m_int_u)) / ql_in_eff
+          if (q_cool_rm > 0.0_sp) then
+            is_cool = 1.0_sp
+          else
+            is_cool = 0.0_sp
+          end if
+          m_dehum = is_cool * ac_gate * (ql_in_eff / DT_URB) * max(0.0_sp, q_in_fr - q_tgt_d)
+          dq_in   = (DT_URB * (m_v0 + m_int_u - m_dehum)) / ql_in_eff
+
+          c_ac_cool  = q_cool_rm / cop
+          c_ac_dehum = m_dehum / cop
+          c_ac_heat  = q_heat_rm / cop
+          cm_ac      = c_ac_cool + c_ac_dehum + c_ac_heat
+          h_ac_out   = q_cool_rm + c_ac_cool
+
+          do k = 1, NZ_CANOPY
+            if (pb_c(k) > 0.0_sp) then
+              ac_lgt(k) = log(max(pb_c(k), 1.0e-8_sp)) + 0.5_sp * tanh(raw_i(2*NZ_CANOPY + k))
+            else
+              ac_lgt(k) = -1.0e9_sp
+            end if
+          end do
+          call softmax_n(NZ_CANOPY, ac_lgt, w_ac)
+          w_ac_sum = 0.0_sp
+          do k = 1, NZ_CANOPY
+            if (pb_c(k) <= 0.0_sp) w_ac(k) = 0.0_sp
+            w_ac_sum = w_ac_sum + w_ac(k)
+          end do
+          w_ac_sum = max(w_ac_sum, 1.0e-8_sp)
+          do k = 1, NZ_CANOPY
+            b_ac_arr(k) = ((w_ac(k) / w_ac_sum) * h_ac_out) / (vol_wt(k) * CP_U) * m_ac(k)
+          end do
+        else
+          dx_in = (DT_URB * (q_env0 + q_vt0 + q_sw_in + q_int_u - q_cool_rm + q_heat_rm)) / c_in_eff
+          dq_in = (DT_URB * (m_v0 + m_int_u - m_dehum)) / ql_in_eff
+        end if
       else
         dx_in = raw_s(8)
         dq_in = raw_s(9)
+        if (USE_ANALYTICAL_HVAC) then
+          cm_ac = 0.0_sp
+          b_ac_arr = 0.0_sp
+        end if
       end if
 
       if (USE_ENVELOPE_RC) then

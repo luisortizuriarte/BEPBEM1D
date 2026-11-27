@@ -1,6 +1,6 @@
 {
   "schema_version": "v1_nz15_s61_d86_o52_st11",
-  "updated_utc": "2026-11-27T00:09:56Z",
+  "updated_utc": "2026-11-27T02:09:07Z",
   "architectures": {
     "climatology_v1": {
       "arch_version": "climatology_v1",
@@ -233,7 +233,7 @@
       "model_name": "ConservingPhysicsHybridModel",
       "arch_type": "conserving_physics_hybrid",
       "parent": "conserving_physics_hybrid_v1",
-      "status": "active_wrf",
+      "status": "superseded",
       "state_dim": 11,
       "approx_params": 68396,
       "fortran_export": true,
@@ -248,7 +248,7 @@
         "hvac_first_law_cop",
         "indoor_vent_reciprocity"
       ],
-      "summary": "Active promoted WRF model (Phase-0 dataset): 32.4 W/m2 H_can, 0.216 K LCZ2 PBL, 1.63e-5 W/m2 EB, 0% COP viol, 300x vs Python.",
+      "summary": "Superseded by v3 (Phase-0 dataset): 32.4 W/m2 H_can, 0.216 K LCZ2 PBL, 1.63e-5 W/m2 EB, 0% COP viol.",
       "known_gaps": [
         "Cool-road multiple canyon reflection missing (wrong AC sign +0.92 vs -1.94 W/m2)",
         "LCZ 1 high-rise AC underprediction (-30.9%) & winter heating (-50.3%)",
@@ -271,11 +271,11 @@
       "model_name": "ConservingPhysicsHybridModel",
       "arch_type": "conserving_physics_hybrid",
       "parent": "conserving_physics_hybrid_v2",
-      "status": "planned",
+      "status": "active_wrf",
       "state_dim": 11,
-      "approx_params": null,
+      "approx_params": 68396,
       "fortran_export": true,
-      "physics_solver": "v2 + Analytical Thermostat HVAC Law + 2D Canyon View-Factor Radiosity + Recentered/Tightened RC",
+      "physics_solver": "v2 + Analytical Thermostat/Humidistat BEM HVAC Law (Option 1) + Recentered/Tightened RC Multipliers (Option 3)",
       "conservation_laws": [
         "canopy_masks",
         "sw_bounds",
@@ -285,14 +285,24 @@
         "zero_col_integral_res",
         "hvac_first_law_cop",
         "indoor_vent_reciprocity",
-        "canyon_radiosity_reciprocity"
+        "thermostat_deadband_zero_leakage"
       ],
-      "summary": "Planned next iteration directly addressing faithfulness audit gaps (HVAC scaling, winter heating, cool-road reflections).",
+      "summary": "Active promoted WRF model: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 0.081 K winter PBL, 0.107 K OOD +5K (+5.02 vs +4.97 W/m2 AC), 8.58 us/col (459x vs Python).",
       "known_gaps": [
-        "Not yet implemented"
+        "Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2)",
+        "LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%"
       ],
-      "n_logged_runs": 0,
-      "best_run": null
+      "n_logged_runs": 1,
+      "best_run": {
+        "run_id": "20261127_005103_conserving_v3_opt1_3",
+        "dataset_id": "dataset_large_consistent",
+        "test_H_can_rmse": "26.51",
+        "test_ts_urb_rmse": "1.283",
+        "test_eb_rmse": "0.00",
+        "test_cop_viol_pct": "0.00",
+        "pbl_theta0_rmse": "0.170",
+        "us_per_col_10k": "8.58"
+      }
     }
   }
 }

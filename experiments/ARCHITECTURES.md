@@ -14,8 +14,8 @@ instantaneous_mlp_v1    (memoryless residual MLP)
  └── reduced_state_mlp_v1         (11-dim explicit physical state)
       └── physics_hybrid_v1       (+24 phys feats, analytical Jurges/Louis/vent/water)
            └── conserving_physics_hybrid_v1     (1-stage D1/D2/D3 + A/B/C exact conservation)
-                └── conserving_physics_hybrid_v2  [ACTIVE WRF] (2-stage Robin PC, 4-way SW, gamma_furn)
-                     └── conserving_physics_hybrid_v3  [PLANNED] (+Analytical HVAC, 2D Canyon Radiosity, Tight RC)
+                └── conserving_physics_hybrid_v2  (2-stage Robin PC, 4-way SW, gamma_furn)
+                     └── conserving_physics_hybrid_v3  [ACTIVE WRF] (+Analytical HVAC, Recentered/Tight RC)
 ```
 
 ## 2. Registered Model Architectures
@@ -29,8 +29,8 @@ instantaneous_mlp_v1    (memoryless residual MLP)
 | `reduced_state_mlp_v1` | **archived** | `instantaneous_mlp_v1` | 41,627 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann | `20261123_155827_large_200ep_physics_hybrid` (219.71 W/m² / 0.197 K / — W/m²) |
 | `physics_hybrid_v1` | **archived** | `reduced_state_mlp_v1` | 65,558 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass | `20261123_155827_large_200ep_physics_hybrid` (213.31 W/m² / 0.340 K / — W/m²) |
 | `conserving_physics_hybrid_v1` | **superseded** | `physics_hybrid_v1` | 68,138 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity | `20261126_144826_conserving_full_first_law` (161.21 W/m² / 0.959 K / 0.00 W/m²) |
-| `conserving_physics_hybrid_v2` | **active_wrf** | `conserving_physics_hybrid_v1` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity | `20261126_165129_conserving_v2_consistent` (32.41 W/m² / 0.216 K / 0.00 W/m²) |
-| `conserving_physics_hybrid_v3` | **planned** | `conserving_physics_hybrid_v2` | — | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity, canyon_radiosity_reciprocity | — |
+| `conserving_physics_hybrid_v2` | **superseded** | `conserving_physics_hybrid_v1` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity | `20261126_165129_conserving_v2_consistent` (32.41 W/m² / 0.216 K / 0.00 W/m²) |
+| `conserving_physics_hybrid_v3` | **active_wrf** | `conserving_physics_hybrid_v2` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity, thermostat_deadband_zero_leakage | `20261127_005103_conserving_v3_opt1_3` (26.51 W/m² / 0.170 K / 0.00 W/m²) |
 
 ## 3. Per-Architecture Design Notes & Audited Gaps
 
@@ -69,12 +69,12 @@ instantaneous_mlp_v1    (memoryless residual MLP)
 - **Summary:** First structurally conserving prototype trained on pre-Phase-0 dataset (0.00 W/m2 EB, 0% COP viol).
 - **Known Gaps / Audit Findings:** Trained on buggy pre-Phase-0 dataset; Lacked Robin Predictor-Corrector & window SW transmission
 
-### `conserving_physics_hybrid_v2` (`ConservingPhysicsHybridModel` · `active_wrf`)
+### `conserving_physics_hybrid_v2` (`ConservingPhysicsHybridModel` · `superseded`)
 - **Solver / Structure:** 2-stage Robin Predictor-Corrector + D1 (4-way SW, 3-way LW) + D2 (thin-skin RC) + D3 (gamma_furn indoor ODE) + A/B/C
-- **Summary:** Active promoted WRF model (Phase-0 dataset): 32.4 W/m2 H_can, 0.216 K LCZ2 PBL, 1.63e-5 W/m2 EB, 0% COP viol, 300x vs Python.
+- **Summary:** Superseded by v3 (Phase-0 dataset): 32.4 W/m2 H_can, 0.216 K LCZ2 PBL, 1.63e-5 W/m2 EB, 0% COP viol.
 - **Known Gaps / Audit Findings:** Cool-road multiple canyon reflection missing (wrong AC sign +0.92 vs -1.94 W/m2); LCZ 1 high-rise AC underprediction (-30.9%) & winter heating (-50.3%); OOD +5K AC scales sub-linearly (+2.75 vs +4.97 W/m2); c_s_wall clamps 13.5%
 
-### `conserving_physics_hybrid_v3` (`ConservingPhysicsHybridModel` · `planned`)
-- **Solver / Structure:** v2 + Analytical Thermostat HVAC Law + 2D Canyon View-Factor Radiosity + Recentered/Tightened RC
-- **Summary:** Planned next iteration directly addressing faithfulness audit gaps (HVAC scaling, winter heating, cool-road reflections).
-- **Known Gaps / Audit Findings:** Not yet implemented
+### `conserving_physics_hybrid_v3` (`ConservingPhysicsHybridModel` · `active_wrf`)
+- **Solver / Structure:** v2 + Analytical Thermostat/Humidistat BEM HVAC Law (Option 1) + Recentered/Tightened RC Multipliers (Option 3)
+- **Summary:** Active promoted WRF model: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 0.081 K winter PBL, 0.107 K OOD +5K (+5.02 vs +4.97 W/m2 AC), 8.58 us/col (459x vs Python).
+- **Known Gaps / Audit Findings:** Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2); LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%
