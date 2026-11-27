@@ -6,7 +6,9 @@
 #   make FC=ftn FFLAGS="-O3"   # Cray/HPE HPC wrapper
 #   make bench BENCH_N=20000 BENCH_STEPS=100
 
-FC          ?= gfortran
+ifeq ($(origin FC), default)
+  FC := gfortran
+endif
 FFLAGS      ?= -O3
 WEIGHTS_BIN ?= bep_bem_ml_weights.bin
 FIXTURE_BIN ?= parity_fixture.bin
