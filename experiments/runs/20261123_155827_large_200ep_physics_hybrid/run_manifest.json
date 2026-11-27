@@ -1,0 +1,167 @@
+{
+  "run_id": "20261123_155827_large_200ep_physics_hybrid",
+  "tag": "large_200ep_physics_hybrid",
+  "timestamp_utc": "2026-11-23T15:58:27Z",
+  "notes": "200 eps x 5d (35% coupled PBL, stratified extremes) + PhysicsHybridModel (Options 2+3+4)",
+  "winner": "PhysicsHybridModel",
+  "total_wall_seconds": 11441.08,
+  "provenance": {
+    "git_sha": "58d3518d3d",
+    "git_branch": "main",
+    "git_dirty": true,
+    "python_version": "3.13.15",
+    "torch_version": "2.14.1",
+    "numpy_version": "2.5.2",
+    "sklearn_version": "1.9.1",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "cpu_count": 16,
+    "schema_version": "v1_nz15_s61_d86_o52_st11"
+  },
+  "dataset": {
+    "dataset_id": "dataset_large_coupled",
+    "sha256_12": "7ce2705efc34",
+    "path": "experiments/datasets/dataset_large_coupled.npz",
+    "splits": {
+      "train": 140,
+      "val": 30,
+      "test": 30
+    },
+    "n_days": 5.0
+  },
+  "config": {
+    "mode": "large_coupled",
+    "n_episodes": 200,
+    "n_days": 5,
+    "spinup_days": 1.5,
+    "coupled_fraction": 0.35,
+    "mlp_epochs": 45,
+    "gru_stages": [
+      {
+        "seq_len": 16,
+        "epochs": 24,
+        "steps_per_epoch": 24,
+        "lr": 0.0025,
+        "noise": 0.0
+      },
+      {
+        "seq_len": 48,
+        "epochs": 24,
+        "steps_per_epoch": 20,
+        "lr": 0.0012,
+        "noise": 0.015
+      },
+      {
+        "seq_len": 144,
+        "epochs": 18,
+        "steps_per_epoch": 16,
+        "lr": 0.0005,
+        "noise": 0.025
+      }
+    ],
+    "hgb_iter": 70,
+    "hgb_samples": 50000,
+    "pbl_days": 7,
+    "seed": 42
+  },
+  "models": {
+    "Climatology": {
+      "arch_type": "tabular_lookup",
+      "n_params": 0,
+      "init_kwargs": {},
+      "is_winner": false,
+      "train_wall_s": 0.23,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "InstantaneousMLP": {
+      "arch_type": "instantaneous_mlp",
+      "n_params": 37876,
+      "init_kwargs": {
+        "hidden_dim": 96
+      },
+      "is_winner": false,
+      "train_wall_s": 137.59,
+      "val_norm_rmse": 0.7123612761497498,
+      "best_epoch": 22,
+      "checkpoint_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/checkpoints/instantaneous_mlp.pt"
+    },
+    "LaggedHGB": {
+      "arch_type": "hist_gradient_boosting",
+      "n_params": 0,
+      "init_kwargs": {
+        "max_iter": 70
+      },
+      "is_winner": false,
+      "train_wall_s": 110.9,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "HybridPhysicsGRU": {
+      "arch_type": "hybrid_gru",
+      "n_params": 51508,
+      "init_kwargs": {
+        "static_dim": 32,
+        "hidden_dim": 48,
+        "mlp_dim": 64
+      },
+      "is_winner": false,
+      "train_wall_s": 5732.32,
+      "val_norm_rmse": 0.7514934539794922,
+      "best_epoch": 65,
+      "checkpoint_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/checkpoints/hybrid_gru.pt"
+    },
+    "ReducedStateMLP": {
+      "arch_type": "reduced_state_mlp",
+      "n_params": 41627,
+      "init_kwargs": {
+        "hidden_dim": 96,
+        "delta_scale": 0.15
+      },
+      "is_winner": false,
+      "train_wall_s": 824.54,
+      "val_norm_rmse": 0.7374733686447144,
+      "best_epoch": 64,
+      "checkpoint_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/checkpoints/reduced_state_mlp.pt"
+    },
+    "PhysicsHybridModel": {
+      "arch_type": "physics_hybrid",
+      "n_params": 65558,
+      "init_kwargs": {
+        "hidden_dim": 128,
+        "delta_scale": 0.2,
+        "dt": 300.0
+      },
+      "is_winner": true,
+      "train_wall_s": 2226.65,
+      "val_norm_rmse": 0.5621404051780701,
+      "best_epoch": 55,
+      "checkpoint_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/checkpoints/physics_hybrid.pt"
+    }
+  },
+  "artifacts": {
+    "run_dir": "experiments/runs/20261123_155827_large_200ep_physics_hybrid",
+    "benchmark_summary_json": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/benchmark_summary.json",
+    "benchmark_summary_md": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/benchmark_summary.md",
+    "checkpoints_dir": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/checkpoints",
+    "plots_dir": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/plots",
+    "fortran_dir": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/fortran_export",
+    "plots": [
+      "experiments/runs/20261123_155827_large_200ep_physics_hybrid/plots/model_comparison_summary.png",
+      "experiments/runs/20261123_155827_large_200ep_physics_hybrid/plots/online_pbl_rollout.png",
+      "experiments/runs/20261123_155827_large_200ep_physics_hybrid/plots/training_slices_latency.png"
+    ]
+  },
+  "fortran_export": {
+    "exported_model": "PhysicsHybridModel",
+    "parity": {
+      "max_abs_err": 0.002593994140625,
+      "max_norm_err": 2.885488902393263e-05,
+      "max_state_err": 6.103515625e-05,
+      "passed": true
+    },
+    "module_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/fortran_export/module_sf_bep_bem_ml.F90",
+    "bin_path": "experiments/runs/20261123_155827_large_200ep_physics_hybrid/fortran_export/bep_bem_ml_weights.bin"
+  }
+}

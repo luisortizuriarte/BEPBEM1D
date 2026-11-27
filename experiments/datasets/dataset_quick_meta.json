@@ -1,0 +1,47 @@
+{
+  "dataset_id": "dataset_quick",
+  "sha256_12": "d9eceae220c1",
+  "path": "experiments/datasets/dataset_quick.npz",
+  "size_mb": 14.37,
+  "n_episodes": 42,
+  "n_steps": 864,
+  "n_days": 3.0,
+  "total_timesteps": 36288,
+  "dt_s": 300.0,
+  "nz_canopy": 15,
+  "dims": {
+    "d_static": 61,
+    "d_dyn": 86,
+    "d_out": 52
+  },
+  "splits": {
+    "train": 30,
+    "val": 6,
+    "test": 6
+  },
+  "n_continuous_morph": 32,
+  "n_pure_lcz": 10,
+  "regime_counts": {
+    "temperate": 6,
+    "summer_heatwave": 5,
+    "winter_cold_snap": 6,
+    "humid_monsoon": 7,
+    "dry_arid": 7,
+    "windy_frontal": 5,
+    "rainy_storm": 6
+  },
+  "lcz_counts": {
+    "LCZ_1": 5,
+    "LCZ_10": 4,
+    "LCZ_2": 5,
+    "LCZ_3": 4,
+    "LCZ_4": 4,
+    "LCZ_5": 4,
+    "LCZ_6": 4,
+    "LCZ_7": 4,
+    "LCZ_8": 4,
+    "LCZ_9": 4
+  },
+  "registered_utc": "2026-11-21T22:35:24Z",
+  "notes": "42 episodes x 3d (+1d spin-up), dt=300s, LCZ 1-10 + 14-D LHS continuous morphology"
+}

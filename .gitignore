@@ -14,6 +14,7 @@ build/
 dist/
 *.egg-info/
 docs/
+
 # Pytest and coverage
 .pytest_cache/
 .coverage
@@ -22,3 +23,12 @@ htmlcov/
 # Project-specific ignored folders
 wrf_source/
 .agents/
+
+# Large ML binaries (datasets, PyTorch checkpoints, Fortran binary weights)
+# Lightweight catalog metadata (catalog.csv, catalog.json, LEADERBOARD.md,
+# *_meta.json, run_manifest.json, benchmark_summary.*) remain trackable in git.
+*.npz
+*.pt
+*.pth
+*.bin
+experiments/runs/*/plots/*.png

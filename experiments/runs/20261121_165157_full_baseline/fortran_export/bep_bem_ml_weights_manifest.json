@@ -1,0 +1,202 @@
+{
+  "arch": "reduced_state_mlp",
+  "hidden_dim": 96,
+  "delta_scale": 0.15,
+  "state_dim": 11,
+  "nz_canopy": 15,
+  "d_static": 61,
+  "d_dyn": 86,
+  "d_out": 52,
+  "d_state": 11,
+  "dtype": "float32",
+  "endianness": "little",
+  "total_bytes": 168188,
+  "tensors": [
+    {
+      "name": "x_static_mean",
+      "shape": [
+        61
+      ],
+      "n_elements": 61,
+      "byte_offset": 0,
+      "byte_size": 244
+    },
+    {
+      "name": "x_static_std",
+      "shape": [
+        61
+      ],
+      "n_elements": 61,
+      "byte_offset": 244,
+      "byte_size": 244
+    },
+    {
+      "name": "x_dyn_mean",
+      "shape": [
+        86
+      ],
+      "n_elements": 86,
+      "byte_offset": 488,
+      "byte_size": 344
+    },
+    {
+      "name": "x_dyn_std",
+      "shape": [
+        86
+      ],
+      "n_elements": 86,
+      "byte_offset": 832,
+      "byte_size": 344
+    },
+    {
+      "name": "y_mean",
+      "shape": [
+        52
+      ],
+      "n_elements": 52,
+      "byte_offset": 1176,
+      "byte_size": 208
+    },
+    {
+      "name": "y_std",
+      "shape": [
+        52
+      ],
+      "n_elements": 52,
+      "byte_offset": 1384,
+      "byte_size": 208
+    },
+    {
+      "name": "state_mean",
+      "shape": [
+        11
+      ],
+      "n_elements": 11,
+      "byte_offset": 1592,
+      "byte_size": 44
+    },
+    {
+      "name": "state_std",
+      "shape": [
+        11
+      ],
+      "n_elements": 11,
+      "byte_offset": 1636,
+      "byte_size": 44
+    },
+    {
+      "name": "init_state_net.weight",
+      "shape": [
+        11,
+        147
+      ],
+      "n_elements": 1617,
+      "byte_offset": 1680,
+      "byte_size": 6468
+    },
+    {
+      "name": "init_state_net.bias",
+      "shape": [
+        11
+      ],
+      "n_elements": 11,
+      "byte_offset": 8148,
+      "byte_size": 44
+    },
+    {
+      "name": "fc_in.weight",
+      "shape": [
+        96,
+        158
+      ],
+      "n_elements": 15168,
+      "byte_offset": 8192,
+      "byte_size": 60672
+    },
+    {
+      "name": "fc_in.bias",
+      "shape": [
+        96
+      ],
+      "n_elements": 96,
+      "byte_offset": 68864,
+      "byte_size": 384
+    },
+    {
+      "name": "fc_res1.weight",
+      "shape": [
+        96,
+        96
+      ],
+      "n_elements": 9216,
+      "byte_offset": 69248,
+      "byte_size": 36864
+    },
+    {
+      "name": "fc_res1.bias",
+      "shape": [
+        96
+      ],
+      "n_elements": 96,
+      "byte_offset": 106112,
+      "byte_size": 384
+    },
+    {
+      "name": "fc_res2.weight",
+      "shape": [
+        96,
+        96
+      ],
+      "n_elements": 9216,
+      "byte_offset": 106496,
+      "byte_size": 36864
+    },
+    {
+      "name": "fc_res2.bias",
+      "shape": [
+        96
+      ],
+      "n_elements": 96,
+      "byte_offset": 143360,
+      "byte_size": 384
+    },
+    {
+      "name": "fc_state.weight",
+      "shape": [
+        11,
+        96
+      ],
+      "n_elements": 1056,
+      "byte_offset": 143744,
+      "byte_size": 4224
+    },
+    {
+      "name": "fc_state.bias",
+      "shape": [
+        11
+      ],
+      "n_elements": 11,
+      "byte_offset": 147968,
+      "byte_size": 44
+    },
+    {
+      "name": "fc_out.weight",
+      "shape": [
+        52,
+        96
+      ],
+      "n_elements": 4992,
+      "byte_offset": 148012,
+      "byte_size": 19968
+    },
+    {
+      "name": "fc_out.bias",
+      "shape": [
+        52
+      ],
+      "n_elements": 52,
+      "byte_offset": 167980,
+      "byte_size": 208
+    }
+  ]
+}

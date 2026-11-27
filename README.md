@@ -1,8 +1,11 @@
-# 1D Offline BEP/BEM Canopy Model in Python
+# 1D Offline BEP/BEM Urban Canopy Model & ML Emulation Pipeline
 
-A standalone, object-oriented 1D offline Python implementation of the **Building Effect Parameterization (BEP)** (Martilli et al., 2002) and **Building Energy Model (BEM)** (Salamanca et al., 2010) multi-layer urban canopy physics schemes from the Weather Research and Forecasting (WRF) model (v4.8.0).
+A standalone, object-oriented 1D offline Python implementation of the **Building Effect Parameterization (BEP)** (Martilli et al., 2002) and **Building Energy Model (BEM)** (Salamanca et al., 2010) multi-layer urban canopy physics schemes from the Weather Research and Forecasting (WRF) model (v4.8.0), together with an end-to-end **Machine Learning (ML) emulation and Pure-Fortran 90 WRF export pipeline**.
 
-This repository supports scientific research, sensitivity experiments, and validation of urban canopy–building–atmosphere exchanges without the overhead of running the full 3D WRF model.
+This repository supports:
+1. Standalone offline scientific experiments and WRF v4.8.0 validation across **USGS categories 1–3**, **WUDAPT Local Climate Zones (LCZ 1–10 + LCZ 11 Asphalt)**, and **continuous urban morphology** (`lp`, `lb`, `h_mean`, `h_std`, `FRC_URB`).
+2. **Closed-loop online 1D coupled PBL testing** (`PBLColumn1D`) to verify multi-day numerical stability before deploying into 3D WRF.
+3. **Physically constrained stateful ML emulators** (`HybridPhysicsGRU`, `ReducedStateMLP`) benchmarked against baselines (`Climatology`, `InstantaneousMLP`, `LaggedTabular HGB`) with curriculum multi-step rollout training and automatic export to **zero-dependency, MPI-safe, tile-batched Fortran 90** (`fortran/module_sf_bep_bem_ml.F90`).
 
 ---
 
@@ -10,26 +13,51 @@ This repository supports scientific research, sensitivity experiments, and valid
 
 ```text
 BEPBEM1D/
-├── bep_bem_offline/          # Core package source code
+├── bep_bem_offline/          # Core urban physics & ML package
 │   ├── __init__.py           # Public API exports
 │   ├── solvers.py            # Thomas tridiagonal & Gauss-Jordan solvers
-│   ├── parameters.py         # WRF URBPARM.TBL parameter database (USGS categories 1-3)
+│   ├── parameters.py         # WRF URBPARM.TBL (USGS 1-3), URBPARM_LCZ.TBL (LCZ 1-11) & continuous morphology
 │   ├── thermal_layer.py      # 1D implicit Backward Euler multi-layer conduction solver
 │   ├── radiation_helper.py   # View factors, Karlsson-Roos window albedo, room radiosity
 │   ├── canyon.py             # Multi-direction BEP street canyon radiation & road conduction
 │   ├── building.py           # Multi-floor BEM envelope, indoor loads, ventilation & HVAC
-│   └── model.py              # BepBem1DModel orchestrator, Louis (1979) fluxes & PBL coupling
-├── tests/                    # Automated pytest verification suite
+│   ├── model.py              # BepBem1DModel, Louis (1979) fluxes, upward_rad & conservative grid mapping
+│   ├── pbl_column.py         # 1D BouLac-inspired coupled PBL vertical diffusion testbed
+│   └── ml/                   # End-to-end ML emulation, cataloging & Fortran export subpackage
+│       ├── catalog.py        # Experiment catalog, self-describing checkpoints, dataset registry & leaderboard
+│       ├── schema.py         # Canonical 15-level (0-75 m) WRF tensor contract & leak-free FeatureScaler
+│       ├── data_gen.py       # Multi-regime weather + LCZ/LHS morphology generator & external forcing adapter
+│       ├── baselines.py      # Climatology, InstantaneousMLP, and Lagged HistGradientBoosting baselines
+│       ├── models.py         # PhysicsOutputHead, HybridPhysicsGRU, ReducedStateMLP & PBL drop-in wrappers
+│       ├── train.py          # Curriculum multi-step autoregressive rollout trainer & physics-informed loss
+│       ├── evaluate.py       # Open-loop, slice-based, bootstrap CI, 1D coupled PBL & CPU latency benchmarks
+│       └── fortran_export.py # Flat IEEE-754 binary serializer, Fortran 90 generator & parity verifier
+├── experiments/              # Structured ML experiment catalog (datasets, immutable runs, leaderboard)
+│   ├── catalog.csv           # Append-only structured metrics & provenance ledger (1 row per run x model)
+│   ├── catalog.json          # Machine-readable catalog index (datasets, runs, active WRF export)
+│   ├── LEADERBOARD.md        # Auto-generated directory map, dataset table & ranked leaderboard
+│   ├── datasets/             # Fingerprinted reusable .npz datasets (gitignored) + *_meta.json
+│   └── runs/                 # Immutable timestamped runs (<run_id>/checkpoints, plots, fortran_export)
+├── fortran/                  # Active/promoted pure-Fortran 90 WRF drop-in export + ACTIVE_EXPORT.json
+│   ├── module_sf_bep_bem_ml.F90
+│   ├── test_parity.F90
+│   └── ACTIVE_EXPORT.json
+├── tests/                    # Automated pytest verification suite (46 tests)
 │   ├── test_solvers.py       # Linear algebra solver tests
 │   ├── test_radiation.py     # View-factor closure, reciprocity, SW/LW conservation
 │   ├── test_physics.py       # Conduction, thermostat/humidistat, window stability
-│   └── test_model.py         # Parameters, 24h diurnal runs, WRF coupling & rainfall tests
-├── examples/                 # Usage examples and drivers
-│   ├── run_sim.py            # 24-hour diurnal simulation driver script
+│   ├── test_model.py         # Parameters, 24h diurnal runs, WRF coupling & rainfall tests
+│   ├── test_lcz_and_pbl.py   # WUDAPT LCZ 1-11, continuous morphology, upward_rad, grid conservation & PBL column
+│   ├── test_ml_pipeline.py   # Leakage-free splits, PhysicsOutputHead invariants, rollout training & Fortran parity
+│   └── test_catalog.py       # Self-describing checkpoints, dataset registration, idempotent catalog & promotion
+├── examples/                 # Clean runnable driver scripts
+│   ├── run_sim.py            # 24-hour diurnal physics simulation driver
+│   ├── run_ml_pipeline.py    # End-to-end cataloged ML training, benchmarking & Fortran 90 export driver
 │   └── simulation_results.png
-├── environment.yml           # Conda/Mamba environment specification
-├── requirements.txt          # Pip dependency list
-├── pyproject.toml            # Packaging metadata
+├── environment.yml           # Core Mamba environment specification
+├── environment-ml.yml        # Full Mamba environment including PyTorch, scikit-learn, SciPy, Pandas
+├── requirements.txt          # Core pip dependency list
+├── pyproject.toml            # Packaging metadata (with [dev] and [ml] optional extras)
 ├── LICENSE                   # MIT License
 └── README.md
 ```
@@ -39,65 +67,69 @@ BEPBEM1D/
 ## Installation
 
 ### Option 1: Mamba / Conda (Recommended)
-Create a local environment from `environment.yml`:
+Create a local environment for core physics only (`environment.yml`) or the full physics + ML pipeline (`environment-ml.yml`):
 ```bash
+# Core physics only:
 mamba env create -p ./env -f environment.yml
-mamba activate ./env
+
+# Full physics + ML emulation pipeline (PyTorch, scikit-learn, SciPy, Pandas):
+mamba env create -p ./env -f environment-ml.yml
 ```
 
 ### Option 2: Editable Pip Install
-Requires Python >= 3.8, `numpy >= 1.20.0`, `matplotlib >= 3.4.0`, and `pytest >= 6.0.0` (for tests):
+Requires Python >= 3.9:
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"      # Core physics + pytest
+pip install -e ".[dev,ml]"   # Core physics + ML emulation stack
 ```
 
 ---
 
-## Running Simulations & Tests
+## Running Simulations, Tests & the ML Pipeline
 
-### Run Automated Tests
+### 1. Run Automated Tests (46 Tests)
 ```bash
 mamba run -p ./env python -m pytest tests/ -v
 ```
 
-### Run the 24-Hour Diurnal Simulation Driver
+### 2. Run the 24-Hour Offline Physics Driver
 ```bash
 mamba run -p ./env python examples/run_sim.py
 ```
+Runs a 24-hour synthetic diurnal cycle for USGS Category 3 (Commercial / Industrial) and saves **`examples/simulation_results.png`**.
 
-This runs a 24-hour synthetic diurnal cycle for Category 3 (Commercial / Industrial) and saves **`examples/simulation_results.png`** with three panels:
-1. Outdoor air, sunlit canyon road, roof surface, and multi-floor indoor air temperatures (Floors 1, 3, and 6).
-2. HVAC sensible heat rejection and electricity consumption per unit total conditioned floor area ($\text{W/m}^2$).
-3. Bottom-layer net urban sensible heating tendency (`b_t`, K/s) and AC waste-heat contribution (`b_ac`, K/s).
+### 3. Run the End-to-End ML Emulation & Fortran Export Pipeline
+```bash
+# Fast end-to-end verification run:
+mamba run -p ./env python examples/run_ml_pipeline.py --quick --tag quick_smoke
+
+# Full multi-LCZ, 7-day benchmark reusing a saved dataset:
+mamba run -p ./env python examples/run_ml_pipeline.py --full --dataset experiments/datasets/dataset_full.npz --tag exp01 --notes "architecture comparison"
+```
+Every run automatically saves an immutable snapshot under **`experiments/runs/<timestamp>_<tag>/`** (self-describing `.pt` bundles, `scaler.json`, `run_manifest.json`, `benchmark_summary.{json,md}`, plots, and run-specific Fortran export), logs all trained models to **`experiments/catalog.csv`** and **`experiments/LEADERBOARD.md`**, and promotes the winning Fortran 90 module to **`fortran/`** with **`fortran/ACTIVE_EXPORT.json`** (pass `--no-promote` to keep `fortran/` unchanged).
 
 ---
 
-## Core Classes
+## Core Physics & ML Modules
 
 ### `UrbanParameters`
-Manages urban morphology, thermal/radiative properties, and HVAC schedules from WRF `URBPARM.TBL` for USGS categories 1 (Low-Density Residential), 2 (High-Density Residential), and 3 (Commercial / Industrial), with validation and JSON import/export (`to_json` / `from_json`).
+Manages urban morphology, thermal/radiative properties, and HVAC schedules from WRF v4.8.0 `URBPARM.TBL` (USGS categories 1–3, `use_lcz=False`), `URBPARM_LCZ.TBL` (WUDAPT LCZ 1–11, `use_lcz=True`), and continuous morphology descriptors via `UrbanParameters.from_continuous_morphology(base_lcz, h_mean, h_std, lp, lb, frc_urb, overrides)` implementing WRF `param()` (`module_sf_bep_bem.F:2069-2070`).
 
-### `ThermalLayer`
-Solves 1D multi-layer heat diffusion:
-$$C_s \frac{\partial T}{\partial t} = \frac{\partial}{\partial z} \left( k \frac{\partial T}{\partial z} \right)$$
-using a fully implicit **Backward Euler** finite-volume discretization solved via the **Thomas Algorithm** (`thomas_solver`). Supports Neumann/Robin surface flux boundaries, Dirichlet deep-soil temperatures (`TGLEND`), and exact discrete energy conservation across heterogeneous layers.
+### `ThermalLayer`, `Canyon`, `Building` & `BepBem1DModel`
+* **`ThermalLayer`**: 1D fully implicit Backward Euler conduction (`thomas_solver`) with graded deep-to-skin layer meshes and exact discrete energy conservation.
+* **`Canyon` (BEP)**: Multi-direction canyons (`[0°, 90°]`), Clarke view factors with exact reciprocity/closure, solar shadowing, coupled direct+diffuse shortwave and window-aware longwave reflections, and road water film `dg`.
+* **`Building` (BEM)**: Multi-floor 6-surface interior radiation with Karlsson–Roos glazing albedo, moist-air ventilation, internal loads, signed rate-capped thermostat/humidistat controls, and semi-implicit 6 mm window thermal updates.
+* **`BepBem1DModel`**: Computes Louis (1979) road/roof fluxes (`flux_flat`), height-dependent drag (`compute_cdrag`), turbulent mixing lengths (`interp_length`), WRF PBL coupling profiles (`get_wrf_coefficients`), Noah-LSM surface radiative diagnostics (`get_surface_diagnostics()` matching WRF `upward_rad`), conservative mesoscale grid mapping (`interpol_meso_to_urban`, `compute_meso_geometry`, `map_urban_tendencies_to_meso`), and the 11-element physical state summary (`get_reduced_state()`).
 
-### `Canyon` (BEP)
-Models multi-direction street canyons (`[0°, 90°]` by default), computes Clarke rectangular view factors (with exact reciprocity and closure), projects direct solar shadows across building height histograms, solves coupled direct + diffuse shortwave and window-aware longwave multi-reflection systems, and steps multi-layer asphalt road conduction (20 cm deep → 2.5 mm surface skin) with rainfall water-film evaporation.
+### `PBLColumn1D`
+1D BouLac-inspired vertical eddy-diffusion column solving WRF's modified urban diffusion equation with `vl`, `sf`, `dl_u`, and `dlg`, supporting swappable `BepBem1DModel` or ML emulator backends (`HybridBEPBEMEmulator`, `ReducedStateBEPBEMEmulator`, `InstantaneousBEPBEMEmulator`) for fast online closed-loop validation.
 
-### `Building` (BEM)
-Simulates multi-floor building energy balances, 6-surface interior shortwave/longwave radiosity with Karlsson–Roos glazing albedo ($\alpha_{\text{win}} \approx 0.1426$), moist-air natural ventilation, occupant/equipment heat loads, signed rate-capped thermostat/humidistat controls (`temp_rat = 0.001 K/s`, `hum_rat = 1e-6 kg/(kg·s)`), semi-implicit 6 mm window thermal updates, and graded multi-layer wall, roof, intermediate floor, and ground conduction.
+### Pure-Fortran 90 WRF Substitution (`fortran/module_sf_bep_bem_ml.F90`)
+Standalone, zero-dependency, MPI-safe Fortran 90 module exposing `bep_bem_ml_init`, `bep_bem_ml_init_state`, and tile-batched `bep_bem_ml_step_tile` (`MATMUL` + hard `PhysicsOutputHead` constraints), designed to pair with WRF's analytical BEP drag/geometry and conservative `interpol`/`urban_meso` grid mapping.
 
-### `BepBem1DModel`
-Orchestrates multi-direction canyons and statistical building height bins, computes Louis (1979) stability-dependent horizontal road/roof fluxes (`flux_flat`), height-dependent drag (`cdrag`), rainfall reservoirs (`dg`, `dgr`), and WRF PBL coupling profiles via `get_wrf_coefficients()`:
-* `a_t`, `b_t`, `b_ac`: Thermal coupling tendencies and AC waste-heat contribution ($\text{s}^{-1}$, $\text{K/s}$).
-* `a_q`, `b_q`: Moisture coupling tendencies ($\text{s}^{-1}$, $\text{kg}\cdot\text{kg}^{-1}\cdot\text{s}^{-1}$).
-* `a_u`, `b_u`, `a_v`, `b_v`: Directional aerodynamic drag tendencies ($\text{s}^{-1}$, $\text{m/s}^2$).
-* `a_e`, `b_e`: Wake and buoyancy TKE tendencies ($\text{s}^{-1}$, $\text{m}^2/\text{s}^3$).
-* `vl`, `sf`: Cell air volume fraction (length $N$) and vertical cell-interface open face fraction (length $N+1$).
-* `dl_u`, `dlg`: Building and horizontal-surface turbulent mixing length scales ($\text{m}$).
+For full ML model architecture equations, tensor schemas, hard physical constraints, conservation analysis, curriculum rollout training, and Fortran export details, see **[`bep_bem_offline/ml/README.md`](bep_bem_offline/ml/README.md)** (and ranked run benchmarks in **[`experiments/LEADERBOARD.md`](experiments/LEADERBOARD.md)**).
 
-*Note: Optional WRF v4.8.0 extensions—WUDAPT LCZ tables (`URBPARM_LCZ.TBL`), rooftop PV panels, and vegetated green roofs—are not yet implemented and remain planned future extensions.*
+*Note: Optional WRF v4.8.0 extensions—rooftop PV panels and vegetated green roofs—remain planned future extensions.*
 
 ---
 

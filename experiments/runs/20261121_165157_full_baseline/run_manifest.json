@@ -1,0 +1,151 @@
+{
+  "run_id": "20261121_165157_full_baseline",
+  "tag": "full_baseline",
+  "timestamp_utc": "2026-11-21T21:51:57Z",
+  "notes": "Baseline --full run (80 eps x 7d, 2d spin-up); C_AC RMSE dropped 42% (5.97 W/m2) & heatwave AC bias dropped 4x (+11.7%); H_can hit ~235 W/m2 black-box ceiling.",
+  "winner": "ReducedStateMLP",
+  "total_wall_seconds": 2220.21,
+  "provenance": {
+    "git_sha": "58d3518d3d",
+    "git_branch": "main",
+    "git_dirty": true,
+    "python_version": "3.13.15",
+    "torch_version": "2.14.1",
+    "numpy_version": "2.5.2",
+    "sklearn_version": "1.9.1",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "cpu_count": 16,
+    "schema_version": "v1_nz15_s61_d86_o52_st11"
+  },
+  "dataset": {
+    "dataset_id": "dataset_full",
+    "sha256_12": "eb95f6513b49",
+    "path": "experiments/datasets/dataset_full.npz",
+    "splits": {
+      "train": 56,
+      "val": 12,
+      "test": 12
+    },
+    "n_days": 7.0
+  },
+  "config": {
+    "mode": "full",
+    "n_episodes": 80,
+    "n_days": 7,
+    "spinup_days": 2,
+    "mlp_epochs": 45,
+    "gru_stages": [
+      {
+        "seq_len": 16,
+        "epochs": 22,
+        "steps_per_epoch": 22,
+        "lr": 0.003,
+        "noise": 0.0
+      },
+      {
+        "seq_len": 48,
+        "epochs": 22,
+        "steps_per_epoch": 18,
+        "lr": 0.0015,
+        "noise": 0.02
+      },
+      {
+        "seq_len": 144,
+        "epochs": 16,
+        "steps_per_epoch": 14,
+        "lr": 0.0006,
+        "noise": 0.03
+      }
+    ],
+    "hgb_iter": 70,
+    "hgb_samples": 40000,
+    "pbl_days": 7
+  },
+  "models": {
+    "Climatology": {
+      "arch_type": "tabular_lookup",
+      "n_params": 0,
+      "init_kwargs": {},
+      "is_winner": false,
+      "train_wall_s": 0.4,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "InstantaneousMLP": {
+      "arch_type": "instantaneous_mlp",
+      "n_params": 37876,
+      "init_kwargs": {
+        "hidden_dim": 96
+      },
+      "is_winner": false,
+      "train_wall_s": 118.4,
+      "val_norm_rmse": 0.5958,
+      "best_epoch": null,
+      "checkpoint_path": "experiments/runs/20261121_165157_full_baseline/checkpoints/instantaneous_mlp.pt"
+    },
+    "LaggedHGB": {
+      "arch_type": "hist_gradient_boosting",
+      "n_params": 0,
+      "init_kwargs": {
+        "max_iter": 70
+      },
+      "is_winner": false,
+      "train_wall_s": 99.0,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "HybridPhysicsGRU": {
+      "arch_type": "hybrid_gru",
+      "n_params": 51508,
+      "init_kwargs": {
+        "static_dim": 32,
+        "hidden_dim": 48,
+        "mlp_dim": 64
+      },
+      "is_winner": false,
+      "train_wall_s": 469.8,
+      "val_norm_rmse": 0.6264,
+      "best_epoch": null,
+      "checkpoint_path": "experiments/runs/20261121_165157_full_baseline/checkpoints/hybrid_gru.pt"
+    },
+    "ReducedStateMLP": {
+      "arch_type": "reduced_state_mlp",
+      "n_params": 41627,
+      "init_kwargs": {
+        "hidden_dim": 96,
+        "delta_scale": 0.15
+      },
+      "is_winner": true,
+      "train_wall_s": 608.0,
+      "val_norm_rmse": 0.5896,
+      "best_epoch": null,
+      "checkpoint_path": "experiments/runs/20261121_165157_full_baseline/checkpoints/reduced_state_mlp.pt"
+    }
+  },
+  "artifacts": {
+    "run_dir": "experiments/runs/20261121_165157_full_baseline",
+    "benchmark_summary_json": "experiments/runs/20261121_165157_full_baseline/benchmark_summary.json",
+    "benchmark_summary_md": "experiments/runs/20261121_165157_full_baseline/benchmark_summary.md",
+    "checkpoints_dir": "experiments/runs/20261121_165157_full_baseline/checkpoints",
+    "plots_dir": "experiments/runs/20261121_165157_full_baseline/plots",
+    "fortran_dir": "experiments/runs/20261121_165157_full_baseline/fortran_export",
+    "plots": [
+      "experiments/runs/20261121_165157_full_baseline/plots/model_comparison_summary.png",
+      "experiments/runs/20261121_165157_full_baseline/plots/online_pbl_rollout.png",
+      "experiments/runs/20261121_165157_full_baseline/plots/training_slices_latency.png"
+    ]
+  },
+  "fortran_export": {
+    "exported_model": "ReducedStateMLP",
+    "parity": {
+      "max_abs_err": 0.000274658203125,
+      "max_norm_err": 4.089164121978683e-06,
+      "max_state_err": 3.0517578125e-05,
+      "passed": true
+    },
+    "module_path": "experiments/runs/20261121_165157_full_baseline/fortran_export/module_sf_bep_bem_ml.F90",
+    "bin_path": "experiments/runs/20261121_165157_full_baseline/fortran_export/bep_bem_ml_weights.bin"
+  }
+}

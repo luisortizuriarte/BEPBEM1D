@@ -1,0 +1,47 @@
+{
+  "dataset_id": "dataset_large_coupled",
+  "sha256_12": "7ce2705efc34",
+  "path": "experiments/datasets/dataset_large_coupled.npz",
+  "size_mb": 114.22,
+  "n_episodes": 200,
+  "n_steps": 1440,
+  "n_days": 5.0,
+  "total_timesteps": 288000,
+  "dt_s": 300.0,
+  "nz_canopy": 15,
+  "dims": {
+    "d_static": 61,
+    "d_dyn": 86,
+    "d_out": 52
+  },
+  "splits": {
+    "train": 140,
+    "val": 30,
+    "test": 30
+  },
+  "n_continuous_morph": 190,
+  "n_pure_lcz": 10,
+  "regime_counts": {
+    "temperate": 16,
+    "summer_heatwave": 37,
+    "winter_cold_snap": 35,
+    "windy_frontal": 35,
+    "rainy_storm": 35,
+    "dry_arid": 21,
+    "humid_monsoon": 21
+  },
+  "lcz_counts": {
+    "LCZ_1": 20,
+    "LCZ_10": 20,
+    "LCZ_2": 20,
+    "LCZ_3": 20,
+    "LCZ_4": 20,
+    "LCZ_5": 20,
+    "LCZ_6": 20,
+    "LCZ_7": 20,
+    "LCZ_8": 20,
+    "LCZ_9": 20
+  },
+  "registered_utc": "2026-11-26T14:48:26Z",
+  "notes": ""
+}

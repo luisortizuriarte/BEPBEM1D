@@ -1,0 +1,151 @@
+{
+  "run_id": "20261121_144913_quick_baseline",
+  "tag": "quick_baseline",
+  "timestamp_utc": "2026-11-21T19:49:13Z",
+  "notes": "Baseline --quick run (42 eps x 3d, BouLac convective PBL, Huber tendency loss, wd=3e-3); migrated from legacy examples/ml_results/.",
+  "winner": "ReducedStateMLP",
+  "total_wall_seconds": 943.27,
+  "provenance": {
+    "git_sha": "58d3518d3d",
+    "git_branch": "main",
+    "git_dirty": true,
+    "python_version": "3.13.15",
+    "torch_version": "2.14.1",
+    "numpy_version": "2.5.2",
+    "sklearn_version": "1.9.1",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "cpu_count": 16,
+    "schema_version": "v1_nz15_s61_d86_o52_st11"
+  },
+  "dataset": {
+    "dataset_id": "dataset_quick",
+    "sha256_12": "d9eceae220c1",
+    "path": "experiments/datasets/dataset_quick.npz",
+    "splits": {
+      "train": 30,
+      "val": 6,
+      "test": 6
+    },
+    "n_days": 3.0
+  },
+  "config": {
+    "mode": "quick",
+    "n_episodes": 42,
+    "n_days": 3,
+    "spinup_days": 1,
+    "mlp_epochs": 30,
+    "gru_stages": [
+      {
+        "seq_len": 16,
+        "epochs": 16,
+        "steps_per_epoch": 16,
+        "lr": 0.003,
+        "noise": 0.0
+      },
+      {
+        "seq_len": 48,
+        "epochs": 16,
+        "steps_per_epoch": 14,
+        "lr": 0.0012,
+        "noise": 0.02
+      },
+      {
+        "seq_len": 120,
+        "epochs": 12,
+        "steps_per_epoch": 12,
+        "lr": 0.0005,
+        "noise": 0.03
+      }
+    ],
+    "hgb_iter": 50,
+    "hgb_samples": 25000,
+    "pbl_days": 5
+  },
+  "models": {
+    "Climatology": {
+      "arch_type": "tabular_lookup",
+      "n_params": 0,
+      "init_kwargs": {},
+      "is_winner": false,
+      "train_wall_s": 0.2,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "InstantaneousMLP": {
+      "arch_type": "instantaneous_mlp",
+      "n_params": 37876,
+      "init_kwargs": {
+        "hidden_dim": 96
+      },
+      "is_winner": false,
+      "train_wall_s": 29.9,
+      "val_norm_rmse": 0.8559,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "LaggedHGB": {
+      "arch_type": "hist_gradient_boosting",
+      "n_params": 0,
+      "init_kwargs": {
+        "max_iter": 50
+      },
+      "is_winner": false,
+      "train_wall_s": 60.6,
+      "val_norm_rmse": null,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "HybridPhysicsGRU": {
+      "arch_type": "hybrid_gru",
+      "n_params": 51508,
+      "init_kwargs": {
+        "static_dim": 32,
+        "hidden_dim": 48,
+        "mlp_dim": 64
+      },
+      "is_winner": false,
+      "train_wall_s": 250.7,
+      "val_norm_rmse": 0.8528,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    },
+    "ReducedStateMLP": {
+      "arch_type": "reduced_state_mlp",
+      "n_params": 41627,
+      "init_kwargs": {
+        "hidden_dim": 96,
+        "delta_scale": 0.15
+      },
+      "is_winner": true,
+      "train_wall_s": 272.9,
+      "val_norm_rmse": 0.825,
+      "best_epoch": null,
+      "checkpoint_path": ""
+    }
+  },
+  "artifacts": {
+    "run_dir": "experiments/runs/20261121_144913_quick_baseline",
+    "benchmark_summary_json": "experiments/runs/20261121_144913_quick_baseline/benchmark_summary.json",
+    "benchmark_summary_md": "experiments/runs/20261121_144913_quick_baseline/benchmark_summary.md",
+    "checkpoints_dir": "experiments/runs/20261121_144913_quick_baseline/checkpoints",
+    "plots_dir": "experiments/runs/20261121_144913_quick_baseline/plots",
+    "fortran_dir": "experiments/runs/20261121_144913_quick_baseline/fortran_export",
+    "plots": [
+      "examples/ml_results/model_comparison_summary.png",
+      "examples/ml_results/online_pbl_rollout.png",
+      "examples/ml_results/training_slices_latency.png"
+    ]
+  },
+  "fortran_export": {
+    "exported_model": "ReducedStateMLP",
+    "parity": {
+      "max_abs_err": 0.0001220703125,
+      "max_norm_err": 4.6735553951293696e-06,
+      "max_state_err": 3.0517578125e-05,
+      "passed": true
+    },
+    "module_path": "fortran/module_sf_bep_bem_ml.F90",
+    "bin_path": "fortran/bep_bem_ml_weights.bin"
+  }
+}

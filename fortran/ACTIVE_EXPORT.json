@@ -1,0 +1,23 @@
+{
+  "promoted_utc": "2026-11-26T17:27:14Z",
+  "run_id": "20261126_165129_conserving_v2_consistent",
+  "tag": "conserving_v2_consistent",
+  "model_name": "ConservingPhysicsHybridModel",
+  "git_sha": "58d3518d3d",
+  "dataset_id": "dataset_large_consistent",
+  "parity": {
+    "max_abs_err": 0.0078125,
+    "max_norm_err": 0.0003280433302279562,
+    "max_state_err": 9.1552734375e-05,
+    "step0_max_norm_err": 2.9756402000202797e-05,
+    "passed": true
+  },
+  "source_dir": "experiments/runs/20261126_165129_conserving_v2_consistent/fortran_export",
+  "files": [
+    "bep_bem_ml_weights.bin",
+    "bep_bem_ml_weights_manifest.json",
+    "module_sf_bep_bem_ml.F90",
+    "parity_fixture.bin",
+    "test_parity.F90"
+  ]
+}
