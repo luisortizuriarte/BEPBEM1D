@@ -19,9 +19,9 @@ dist/
 .coverage
 htmlcov/
 
-# Project-specific ignored folders
+# Project-specific ignored folders & machine-local agent overrides
 wrf_source/
-.agents/
+.agents/AGENTS.md
 
 # Large ML binaries (datasets, PyTorch checkpoints, Fortran binary weights, transfer archives)
 # Lightweight catalog metadata (catalog.csv, catalog.json, LEADERBOARD.md,
