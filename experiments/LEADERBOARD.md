@@ -32,7 +32,7 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 
 - **Source Run:** `20261127_005103_conserving_v3_opt1_3` (tag: `conserving_v3_opt1_3`)
 - **Exported Model:** `ConservingPhysicsHybridModel` | **Dataset:** `dataset_large_consistent` | **Git SHA:** `58d3518d3d`
-- **Binary Parity Max Norm Err:** `5.522e-04` (step-0 `2.679e-05`) | **Promoted UTC:** `2026-11-27T14:59:38Z`
+- **Binary Parity Max Norm Err:** `5.522e-04` (step-0 `2.679e-05`) | **Promoted UTC:** `2026-11-27T16:31:33Z`
 - **Provenance Pointer:** `fortran/ACTIVE_EXPORT.json`
 
 ## 3. Registered Datasets (`experiments/datasets/`)

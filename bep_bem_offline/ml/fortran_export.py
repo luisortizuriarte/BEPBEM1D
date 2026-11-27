@@ -2561,11 +2561,12 @@ contains
       pwin       = x_static(i, {IDX_STATIC_PWIN + 1})
       beta       = x_static(i, {IDX_STATIC_BETA + 1})
       cop        = max(x_static(i, {IDX_STATIC_COP + 1}), 1.0_sp)
+      ac_frac    = x_static(i, {IDX_STATIC_AC_FRAC + 1})
       targ       = x_static(i, {IDX_STATIC_TARGTEMP + 1})
       gap        = x_static(i, {IDX_STATIC_GAPTEMP + 1})
       perflo     = max(x_static(i, {IDX_STATIC_PERFLO + 1}), 0.0_sp)
       hsequip_sf = max(x_static(i, {IDX_STATIC_HSEQUIP_SF + 1}), 0.0_sp)
-      if (x_static(i, {IDX_STATIC_SW_COND + 1}) > 0.5_sp .and. x_static(i, {IDX_STATIC_AC_FRAC + 1}) > 1.0e-8_sp) then
+      if (x_static(i, {IDX_STATIC_SW_COND + 1}) > 0.5_sp .and. ac_frac > 1.0e-8_sp) then
         ac_en = 1.0_sp
       else
         ac_en = 0.0_sp
@@ -2908,7 +2909,7 @@ contains
             if (pb_c(k) > 0.0_sp) then
               ac_lgt(k) = log(max(pb_c(k), 1.0e-8_sp)) + 0.5_sp * tanh(raw_i(2*NZ_CANOPY + k))
             else
-              ac_lgt(k) = -1.0e9_sp
+              ac_lgt(k) = -80.0_sp
             end if
           end do
           call softmax_n(NZ_CANOPY, ac_lgt, w_ac)

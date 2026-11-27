@@ -402,11 +402,12 @@ contains
       pwin       = x_static(i, 53)
       beta       = x_static(i, 54)
       cop        = max(x_static(i, 55), 1.0_sp)
+      ac_frac    = x_static(i, 57)
       targ       = x_static(i, 58)
       gap        = x_static(i, 59)
       perflo     = max(x_static(i, 60), 0.0_sp)
       hsequip_sf = max(x_static(i, 61), 0.0_sp)
-      if (x_static(i, 56) > 0.5_sp .and. x_static(i, 57) > 1.0e-8_sp) then
+      if (x_static(i, 56) > 0.5_sp .and. ac_frac > 1.0e-8_sp) then
         ac_en = 1.0_sp
       else
         ac_en = 0.0_sp
@@ -749,7 +750,7 @@ contains
             if (pb_c(k) > 0.0_sp) then
               ac_lgt(k) = log(max(pb_c(k), 1.0e-8_sp)) + 0.5_sp * tanh(raw_i(2*NZ_CANOPY + k))
             else
-              ac_lgt(k) = -1.0e9_sp
+              ac_lgt(k) = -80.0_sp
             end if
           end do
           call softmax_n(NZ_CANOPY, ac_lgt, w_ac)
