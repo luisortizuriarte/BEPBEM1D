@@ -2345,7 +2345,7 @@ contains
     integer :: iu
 
     open(newunit=iu, file=trim(filename), access='stream', form='unformatted', &
-         status='old', action='read', iostat=ierr)
+         convert='little_endian', status='old', action='read', iostat=ierr)
     if (ierr /= 0) return
 
     read(iu) x_static_mean
@@ -2373,6 +2373,11 @@ contains
     read(iu) b_env
 
     close(iu)
+    if (any(x_static_std <= 0.0_sp) .or. any(x_static_std > 1.0e20_sp) .or. &
+        any(x_static_std /= x_static_std)) then
+      ierr = -2
+      return
+    end if
     is_initialized = .true.
   end subroutine bep_bem_ml_init
 
@@ -2381,9 +2386,11 @@ contains
     real(sp), intent(in)  :: x_static(n_urb, D_STATIC)
     real(sp), intent(in)  :: x_dyn0(n_urb, D_DYN)
     real(sp), intent(out) :: h_state(n_urb, D_STATE_ML)
-    real(sp) :: init_in(n_urb, D_STATIC + D_DYN)
+    real(sp), allocatable :: init_in(:,:)
     integer  :: i
 
+    if (n_urb <= 0) return
+    allocate(init_in(n_urb, D_STATIC + D_DYN))
     do i = 1, n_urb
       init_in(i, 1:D_STATIC) = (x_static(i, :) - x_static_mean) / x_static_std
       init_in(i, D_STATIC+1:D_STATIC+D_DYN) = (x_dyn0(i, :) - x_dyn_mean) / x_dyn_std
@@ -2393,6 +2400,7 @@ contains
       h_state(i, :) = (h_state(i, :) + b_inits) * state_std + state_mean
       call clamp_state(h_state(i, :))
     end do
+    deallocate(init_in)
   end subroutine bep_bem_ml_init_state
 
   subroutine bep_bem_ml_step_tile(n_urb, x_static, x_dyn, h_state, y_out)
@@ -2402,9 +2410,9 @@ contains
     real(sp), intent(inout) :: h_state(n_urb, D_STATE_ML)
     real(sp), intent(out)   :: y_out(n_urb, D_OUT)
 
-    real(sp) :: inp(n_urb, IN_DIM)
-    real(sp) :: z(n_urb, HIDDEN_DIM), z_tmp(n_urb, HIDDEN_DIM)
-    real(sp) :: ds9(n_urb, 9), raw_out(n_urb, RAW_OUT_DIM), raw_env(n_urb, RAW_ENV_DIM)
+    real(sp), allocatable :: inp(:,:)
+    real(sp), allocatable :: z(:,:), z_tmp(:,:)
+    real(sp), allocatable :: ds9(:,:), raw_out(:,:), raw_env(:,:)
     real(sp) :: ss_c(NZ_CANOPY), pb_c(NZ_CANOPY), ss_sh(NZ_CANOPY), vl_c(NZ_CANOPY), vol_wt(NZ_CANOPY)
     real(sp) :: u_c(NZ_CANOPY), v_c(NZ_CANOPY), pt_c(NZ_CANOPY), q_c(NZ_CANOPY), rho_c(NZ_CANOPY)
     real(sp) :: p_lvl(NZ_CANOPY), exner(NZ_CANOPY), m_tq(NZ_CANOPY), m_ac(NZ_CANOPY)
@@ -2437,6 +2445,10 @@ contains
     real(sp) :: rhs_fr, t_in_fr, q_in_fr, q_cool_p, q_heat_p, q_heat_rm, m_dehum, is_cool
     real(sp) :: ac_lgt(NZ_CANOPY), w_ac(NZ_CANOPY), w_ac_sum
     integer  :: i, k
+
+    if (n_urb <= 0) return
+    allocate(inp(n_urb, IN_DIM), z(n_urb, HIDDEN_DIM), z_tmp(n_urb, HIDDEN_DIM), &
+             ds9(n_urb, 9), raw_out(n_urb, RAW_OUT_DIM), raw_env(n_urb, RAW_ENV_DIM))
 
     do i = 1, n_urb
       inp(i, 1:D_STATIC) = (x_static(i, :) - x_static_mean) / x_static_std
@@ -2987,6 +2999,8 @@ contains
       y_out(i, {IDX_OUT_Q_IN + 1})   = q_in_nx
     end do
 
+    deallocate(inp, z, z_tmp, ds9, raw_out, raw_env)
+
   end subroutine bep_bem_ml_step_tile
 
 end module module_sf_bep_bem_ml
@@ -3045,7 +3059,8 @@ program test_parity
   end if
   call bep_bem_ml_get_y_std(y_std)
 
-  open(newunit=iu, file=trim(fixture_file), access='stream', form='unformatted', status='old', iostat=ierr)
+  open(newunit=iu, file=trim(fixture_file), access='stream', form='unformatted', &
+       convert='little_endian', status='old', iostat=ierr)
   if (ierr /= 0) then
     print *, 'ERROR: Failed to read fixture file: ', trim(fixture_file)
     stop 1

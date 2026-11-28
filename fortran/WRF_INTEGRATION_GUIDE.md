@@ -153,19 +153,26 @@ cp BEPBEM1D/fortran/bep_bem_ml_weights.bin    $WRF_DIR/run/
    module_physics_init.o : module_sf_bep_bem_ml.o
    ```
 
-### Step 3: Add 11-State Array & Runtime Toggle to `$WRF_DIR/Registry/Registry.EM_COMMON`
-Adding a runtime namelist flag lets you switch between exact WRF `BEP_BEM` and `BEP_BEM_ML` in `namelist.input` for twin experiments without recompiling:
+### Step 3: Add 64-Slot ML State Array & Runtime Toggle to `$WRF_DIR/Registry/`
+Adding a runtime namelist flag lets you switch between exact WRF `BEP_BEM` and `BEP_BEM_ML` in `namelist.input` for twin experiments without recompiling. Using 64 levels stores the 11 persistent states (`1:11`), the 52 cached outputs held between 300 s ML updates (`12:63`), and accumulated rainfall `rainbl` over the 300 s window (`64`):
+
+In `$WRF_DIR/Registry/registry.dimspec`:
 ```text
-# Dimension for the 11 persistent ML urban canopy states
-dimspec  num_urb_ml_state  2  standard_domain  z  c  11
+dimspec    urbml   2     constant=64                       z     urb_ml_state_dim
+```
 
-# Persistent urban ML state carried through restarts & MPI tiling
-state    real  urb_ml_state  i{num_urb_ml_state}j  misc  1  -  r  "URB_ML_STATE"  "BEP-BEM ML reduced physical state"  "K,kg/kg,mm"
-
-# Namelist toggle under &physics (0 = standard WRF BEP_BEM, 1 = BEP_BEM_ML v3)
+In `$WRF_DIR/Registry/Registry.EM_COMMON` (and append `urb_ml_state` to `package bep_bemscheme`):
+```text
+state    real   URB_ML_STATE    i{urbml}j   misc       1         Z     r      "URB_ML_STATE" "BEP-BEM ML PHYSICAL STATE AND CACHED OUTPUTS" "K,kg/kg,mm"
 rconfig  integer  use_bep_bem_ml  namelist,physics  max_domains  0  rh  "USE_BEP_BEM_ML"  "Enable BEP-BEM ML emulator (0=off, 1=on)"  ""
 ```
-*(Remember to run `./clean -a` or regenerate Registry headers before `./compile em_real` whenever `Registry.EM_COMMON` changes.)*
+*(Remember to run `./clean` — without `-a` to keep `configure.wrf` — before `./compile em_real` whenever `Registry` changes.)*
+
+> **Critical WRF Conventions Verified in v4.7.1 Integration:**
+> - **Big-Endian `BYTESWAPIO`:** WRF compiles `phys/` with `-fconvert=big-endian`; `bep_bem_ml_init` explicitly opens `bep_bem_ml_weights.bin` with `convert='little_endian'`.
+> - **1-Index Height Shift:** WRF `ss(2:16)` and `pb(2:16)` map to `x_static(:, 10:24)` and `x_static(:, 25:39)` (index 1 is ground `z = 0`).
+> - **WRF Sign & Scaling Conventions:** Set `rl_up(ix,iy) = -y_out(m, 47)`, `grdflx_urb(ix,iy) = -y_out(m, 48)`, and `cm_ac_urb3d(ix,iy) = FRC_URB2D(ix,iy) * y_out(m, 50)`.
+> - **Dudhia SW Fallback:** When `ra_sw_physics = 1` leaves `swddir = swddif = 0` while `swdown > 0`, split `0.8 * swdown` / `0.2 * swdown`.
 
 ### Step 4: Initialize Weights Once in `$WRF_DIR/phys/module_physics_init.F`
 Inside `phy_init` (where `sf_urban_physics == 3` initializes `urban_param_init`):

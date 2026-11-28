@@ -80,3 +80,22 @@ mamba.bat run -p ./env python -m bep_bem_offline.ml.catalog audit --run <run_id>
     * [`figures/v3_diurnal_coupled_pbl_regimes.png`](figures/v3_diurnal_coupled_pbl_regimes.png)
     * [`figures/v3_faithfulness_and_ood_comparison.png`](figures/v3_faithfulness_and_ood_comparison.png)
   * **Remaining Gaps for Planned `v4`:** Cool-road multiple canyon reflections (Option 2; AC delta `-1.11` vs `+0.92 W/m²`), `LCZ 6 / dry_arid` AC underprediction (`-28.1%`, `0.516 K` $\theta_0$), and `u_deep_road` `14.2%` upper clamping.
+
+### M7 · HPC Compiled Fortran Parity, Fortran-vs-Fortran WRF Benchmark & WRF v4.7.1 Integration (`2026-11-27`)
+* **Hardware:** GMU Hopper HPC (Intel Xeon Gold 6240R @ 2.40 GHz, Cascade Lake AVX-512).
+* **WRF-Safe Fortran Fixes (`bep_bem_offline/ml/fortran_export.py`, `fortran/module_sf_bep_bem_ml.F90`):**
+  1. Added `convert='little_endian'` + `x_static_std` sanity check to `bep_bem_ml_init` (and `test_parity.F90`) so weight loading is immune to WRF's `-fconvert=big-endian` (`BYTESWAPIO`).
+  2. Converted tile scratch arrays (`init_in`, `inp`, `z`, `z_tmp`, `ds9`, `raw_out`, `raw_env`) to `allocatable` to eliminate Intel `ifx` stack overflow at `N_urb = 10,000` without requiring `-heap-arrays`.
+* **Native Compiled Parity & Compiler Benchmarks (`N_urb = 10,000 × 50 steps`, all `PASS`):**
+  * `gfortran 9.3.0 -O3`: Step-0 `3.72e-5`, 32-step `3.52e-4`, `10.88 us/col` (`0.0919 Mcol/s`).
+  * `gfortran 9.3.0 -O3 -march=native`: Step-0 `7.92e-5`, 32-step `6.05e-4`, `10.45 us/col` (`0.0957 Mcol/s`).
+  * `gfortran 12.3.0 -O2 -ftree-vectorize -funroll-loops` (WRF `FCOPTIM`, also verified with `-fconvert=big-endian`): Step-0 `3.72e-5`, 32-step `3.52e-4`, `12.04 us/col` (`0.0830 Mcol/s`).
+  * `ifx 2024.2.1 -O3 -xHost`: Step-0 `2.73e-4`, 32-step `5.97e-4`, **`6.20–6.36 us/col`** (`0.157–0.161 Mcol/s`).
+  * Full Python + compiled `gfortran` test suite: **`55/55 passed`**.
+* **True Compiled Fortran-vs-Fortran Speedup (`fortran/bench_wrf_vs_ml.F90` vs WRF v4.7.1 `BEP_BEM`, `URBPARM_LCZ.TBL`):**
+  * `gfortran 12.3.0` (WRF flags): Mixed LCZ 1–10 `263.48 vs 12.47–14.69 us/col` (**`17.9×–21.1×`**); LCZ 1 High-Rise `699.76 us/col` (**`47.7×–56.1×`**); LCZ 2 Mid-Rise `188.21 us/col` (**`12.8×–15.1×`**); LCZ 6/8 Low-Rise `138.0 us/col` (**`9.4×–11.1×`**).
+  * `ifx 2024.2.1 -O3 -xHost`: Mixed LCZ 1–10 `269.24 vs 5.40–6.39 us/col` (**`42.1×–49.8×`**); LCZ 1 High-Rise `797.09 us/col` (**`124.7×–147.6×`**); LCZ 2 Mid-Rise `164.17 us/col` (**`25.7×–30.4×`**); LCZ 6/8 Low-Rise `125.5 us/col` (**`19.6×–23.2×`**).
+* **WRF v4.7.1 Integration (`/projects/lortizur/WRF_installs/WRFV4.7.1`):**
+  * Wired `module_sf_bep_bem_ml.F90`, `Registry/registry.dimspec` (`urbml=64`), `Registry/Registry.EM_COMMON` (`urb_ml_state`, `use_bep_bem_ml` namelist flag), `phys/Makefile`, `main/depend.common`, `phys/module_physics_init.F`, `dyn_em/module_first_rk_step_part1.F`, `phys/module_surface_driver.F`, `phys/module_sf_noahdrv.F`, and `phys/module_sf_bep_bem.F` (`BEP_BEM_ML_TILE` with `DT_URB=300 s` output caching + `rainbl` accumulation, WRF sign/scaling conversions `rl_up=-y(47)`, `grdflx_urb=-y(48)`, `cm_ac_urb3d=FRC_URB2D*y(50)`, `ss(2:16)`/`pb(2:16)` indexing, Dudhia `swdown` fallback, and analytical `cdrag`/`flux_flat`/`flux_wall`/`urban_meso`/`interp_length`).
+  * Full `em_real` build succeeded cleanly (`main/wrf.exe`, `main/real.exe`, `main/ndown.exe`, `main/tc.exe`).
+  * End-to-end validation directly against compiled WRF v4.7.1 `.o` objects (`fortran/validate_wrf_hook.F90`, mixed LCZ 1–10, solar noon on LCZ 2): `rs_abs` `620.07 vs 619.63 W/m²`, `rl_up` `-530.13 vs -536.98 W/m²`, `grdflx_urb` `-243.15 vs -241.91 W/m²`, `HFX_urb` `318.43 vs 331.42 W/m²`, `cm_ac_urb3d` `13.81 vs 17.95 W/m²`, `a_u(k=1)` `-0.19821 vs -0.19821 s⁻¹` (identical). End-to-end `BEP_BEM()` latency (incl. analytical drag/TKE): **`273.03 → 30.77 us/col` (`8.87×`)** at `dt = 300 s` and **`13.48 us/col` (`20.26×`)** at `dt = 2.4 s` (Denver 500 m d03 cadence).

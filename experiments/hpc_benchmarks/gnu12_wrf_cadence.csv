@@ -1,0 +1,17 @@
+lcz_id,lcz_name,dt_s,wrf_us_per_col,hook_ml_us_per_col,speedup_end_to_end
+0,Mixed LCZ 1-10, 300.0,   260.871,    29.118,    8.96
+0,Mixed LCZ 1-10,  60.0,   260.871,    16.440,   15.87
+0,Mixed LCZ 1-10,  12.0,   260.871,    13.597,   19.19
+0,Mixed LCZ 1-10,   2.4,   260.871,    13.149,   19.84
+1,LCZ 1 Compact High-Rise, 300.0,   691.599,    38.169,   18.12
+1,LCZ 1 Compact High-Rise,  60.0,   691.599,    25.416,   27.21
+1,LCZ 1 Compact High-Rise,  12.0,   691.599,    22.490,   30.75
+1,LCZ 1 Compact High-Rise,   2.4,   691.599,    22.092,   31.31
+2,LCZ 2 Compact Mid-Rise, 300.0,   187.384,    28.130,    6.66
+2,LCZ 2 Compact Mid-Rise,  60.0,   187.384,    15.434,   12.14
+2,LCZ 2 Compact Mid-Rise,  12.0,   187.384,    12.659,   14.80
+2,LCZ 2 Compact Mid-Rise,   2.4,   187.384,    12.192,   15.37
+6,LCZ 6 Open Low-Rise, 300.0,   137.532,    26.378,    5.21
+6,LCZ 6 Open Low-Rise,  60.0,   137.532,    13.772,    9.99
+6,LCZ 6 Open Low-Rise,  12.0,   137.532,    10.943,   12.57
+6,LCZ 6 Open Low-Rise,   2.4,   137.532,    10.481,   13.12

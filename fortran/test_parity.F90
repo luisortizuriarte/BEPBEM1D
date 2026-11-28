@@ -45,7 +45,8 @@ program test_parity
   end if
   call bep_bem_ml_get_y_std(y_std)
 
-  open(newunit=iu, file=trim(fixture_file), access='stream', form='unformatted', status='old', iostat=ierr)
+  open(newunit=iu, file=trim(fixture_file), access='stream', form='unformatted', &
+       convert='little_endian', status='old', iostat=ierr)
   if (ierr /= 0) then
     print *, 'ERROR: Failed to read fixture file: ', trim(fixture_file)
     stop 1
