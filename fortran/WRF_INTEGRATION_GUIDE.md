@@ -172,6 +172,7 @@ rconfig  integer  use_bep_bem_ml  namelist,physics  max_domains  0  rh  "USE_BEP
 > - **Big-Endian `BYTESWAPIO`:** WRF compiles `phys/` with `-fconvert=big-endian`; `bep_bem_ml_init` explicitly opens `bep_bem_ml_weights.bin` with `convert='little_endian'`.
 > - **1-Index Height Shift:** WRF `ss(2:16)` and `pb(2:16)` map to `x_static(:, 10:24)` and `x_static(:, 25:39)` (index 1 is ground `z = 0`).
 > - **WRF Sign & Scaling Conventions:** Set `rl_up(ix,iy) = -y_out(m, 47)`, `grdflx_urb(ix,iy) = -y_out(m, 48)`, and `cm_ac_urb3d(ix,iy) = FRC_URB2D(ix,iy) * y_out(m, 50)`.
+> - **Sub-300 s `rs_abs` / `albedo` Scaling:** `module_sf_noahdrv.F` computes `albedo = 1 - ((1-frc)*swdown*(1-albedo) + frc*rs_abs_urb) / swdown` on every timestep when `swdown > 0`. Never hold raw `rs_abs` [W/m²] fixed across `radt` transitions (stale `rs_abs = 0` at sunrise drives `albedo -> 1`; stale `rs_abs > swdown` during clouds/sunset drives `albedo < 0`). Cache dimensionless effective urban solar absorptivity `alpha_urb = clamp(y_out(46) / sw_tot, 0.05, 0.98)` in slot `57` (with geometric roof+road fallback on dark-to-lit transitions) and output `rs_abs(ix,iy) = alpha_urb * swdown(ix,iy)` on every substep.
 > - **Dudhia SW Fallback:** When `ra_sw_physics = 1` leaves `swddir = swddif = 0` while `swdown > 0`, split `0.8 * swdown` / `0.2 * swdown`.
 
 ### Step 4: Initialize Weights Once in `$WRF_DIR/phys/module_physics_init.F`
@@ -206,7 +207,7 @@ Inside `subroutine BEP_BEM(...)` (pass `urb_ml_state` and `use_bep_bem_ml` throu
      ```
    - Save updated `urb_ml_state(i, 1:11, j) = h_state(m, 1:11)`.
    - Compute analytical BEP momentum drag (`a_u, a_v, b_u, b_v`), wake TKE (`b_e`), and mixing lengths (`dl_u, dlg, sf, vl`) using WRF's existing `cdrag` + `interp_length` formulas (exact, microseconds), and map `b_t_u = y_out(m, 1:15)` and `b_q_u = y_out(m, 16:30)` to the stretched WRF mesoscale grid via WRF's existing `urban_meso()`.
-   - Copy surface scalars: `rs_abs(i,j) = y_out(m, 46)`, `rl_up(i,j) = y_out(m, 47)`, `grdflx_urb(i,j) = y_out(m, 48)`, `cm_ac_urb3d(i,j) = y_out(m, 50)`, and set `emiss(i,j)` to the area-weighted urban emissivity `(epsr + epsb + epsg) / 3.0` (so Noah-LSM recovers `ts_urb = (rl_up / (emiss * sigma))**0.25` identically).
+   - Copy surface scalars: `rs_abs(i,j) = alpha_urb * swdown(i,j)` (using cached dimensionless `alpha_urb` clamped to `[0.05, 0.98]`), `rl_up(i,j) = -y_out(m, 47)`, `grdflx_urb(i,j) = -y_out(m, 48)`, `cm_ac_urb3d(i,j) = FRC_URB2D(i,j) * y_out(m, 50)`, and set `emiss(i,j)` to the area-weighted urban emissivity `(epsr + epsb + epsg) / 3.0` (so Noah-LSM recovers `ts_urb = (-rl_up / (emiss * sigma))**0.25` identically).
 
 ---
 
