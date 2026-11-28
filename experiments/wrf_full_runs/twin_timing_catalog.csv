@@ -1,3 +1,0 @@
-run_label,use_bep_bem_ml_d03,slurm_job_id,ntasks,alloc_cpus,nodes,state,success_complete_wrf,last_sim_time,wall_elapsed_s,rsl_nested_compute_s,rsl_io_s,d01_steps,d01_mean_step_s,d01_median_step_s,d02_steps,d02_mean_step_s,d03_steps,d03_mean_step_s,d03_median_step_s,d03_p90_step_s
-nyc_twin_baseline,0,3947623,60,64,amd019,RUNNING,False,2018-05-22_09:58:00,7409.0,7390.837,7.965,897,8.229122,8.2186,4485,1.631905,22425,0.305127,0.30488,0.30768
-nyc_twin_ml,1,3947624,60,64,amd020,FAILED,False,2018-05-22_09:46:00,2465.416,2451.587,7.657,879,2.769131,2.75823,4395,0.539578,21975,0.086256,0.08444,0.09145

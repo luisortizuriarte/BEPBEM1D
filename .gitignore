@@ -41,12 +41,8 @@ fortran/bench_wrf_vs_ml
 fortran/validate_wrf_hook
 fortran/collect_hpc_benchmark_data
 
-# Large 3D WRF simulation directories, model files, outputs, logs, and namelists
-# Keep only lightweight timing catalog summaries trackable under experiments/wrf_full_runs/.
-experiments/wrf_full_runs/*
-!experiments/wrf_full_runs/twin_timing_catalog.csv
-!experiments/wrf_full_runs/twin_timing_catalog.json
-!experiments/wrf_full_runs/twin_timing_summary.md
+# 3D WRF simulation directories, model files, outputs, logs, namelists, and live timing catalogs
+experiments/wrf_full_runs/
 
 # Global WRF model files, executables, inputs/outputs, namelists, lookup tables, and Slurm/MPI logs
 WRF*/
