@@ -44,6 +44,11 @@ fortran/collect_hpc_benchmark_data
 # 3D WRF simulation directories, model files, outputs, logs, namelists, and live timing catalogs
 experiments/wrf_full_runs/
 
+# Local WRF twin evaluation & timing catalog scripts (kept local only)
+examples/eval_*.py
+examples/*_eval*.py
+examples/catalog_wrf_twin_runs.py
+
 # Global WRF model files, executables, inputs/outputs, namelists, lookup tables, and Slurm/MPI logs
 WRF*/
 *.exe
