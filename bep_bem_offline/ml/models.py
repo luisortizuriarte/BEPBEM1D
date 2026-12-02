@@ -45,6 +45,7 @@ from .schema import (
     IDX_STATIC_AKSB,
     IDX_STATIC_AKSG,
     IDX_STATIC_ALBR,
+    IDX_STATIC_ALBB,
     IDX_STATIC_ALBG,
     IDX_STATIC_EPSR,
     IDX_STATIC_EPSB,
@@ -68,6 +69,7 @@ from .schema import (
     IDX_DYN_SWDDIR,
     IDX_DYN_SWDDIF,
     IDX_DYN_GLW,
+    IDX_DYN_COS_ZEN,
     IDX_DYN_HSEQUIP,
     IDX_DYN_RAINBL,
     SLICE_OUT_BT,
@@ -838,6 +840,11 @@ class ConservingPhysicsHybridModel(nn.Module):
         use_envelope_rc=True,
         use_analytical_hvac=False,
         rc_v3_bounds=False,
+        uncapped_wall_hc=False,
+        use_ac_latent_exhaust=False,
+        rc_v4_bounds=False,
+        use_2d_radiosity=False,
+        implicit_wall_corrector=False,
     ):
         super().__init__()
         self.arch_name = "conserving_physics_hybrid"
@@ -848,6 +855,11 @@ class ConservingPhysicsHybridModel(nn.Module):
         self.use_envelope_rc = bool(use_envelope_rc)
         self.use_analytical_hvac = bool(use_analytical_hvac)
         self.rc_v3_bounds = bool(rc_v3_bounds)
+        self.uncapped_wall_hc = bool(uncapped_wall_hc)
+        self.use_ac_latent_exhaust = bool(use_ac_latent_exhaust)
+        self.rc_v4_bounds = bool(rc_v4_bounds)
+        self.use_2d_radiosity = bool(use_2d_radiosity)
+        self.implicit_wall_corrector = bool(implicit_wall_corrector)
 
         self.register_buffer("y_mean", torch.as_tensor(y_mean, dtype=torch.float32))
         self.register_buffer("y_std", torch.as_tensor(y_std, dtype=torch.float32))
@@ -924,6 +936,9 @@ class ConservingPhysicsHybridModel(nn.Module):
         aksr = torch.clamp(x_static_raw[..., IDX_STATIC_AKSR:IDX_STATIC_AKSR + 1], min=0.05)
         aksb = torch.clamp(x_static_raw[..., IDX_STATIC_AKSB:IDX_STATIC_AKSB + 1], min=0.05)
         aksg = torch.clamp(x_static_raw[..., IDX_STATIC_AKSG:IDX_STATIC_AKSG + 1], min=0.05)
+        albr = torch.clamp(x_static_raw[..., IDX_STATIC_ALBR:IDX_STATIC_ALBR + 1], min=0.01, max=0.95)
+        albb = torch.clamp(x_static_raw[..., IDX_STATIC_ALBB:IDX_STATIC_ALBB + 1], min=0.01, max=0.95)
+        albg = torch.clamp(x_static_raw[..., IDX_STATIC_ALBG:IDX_STATIC_ALBG + 1], min=0.01, max=0.95)
         epsr = torch.clamp(x_static_raw[..., IDX_STATIC_EPSR:IDX_STATIC_EPSR + 1], min=0.5, max=1.0)
         epsb = torch.clamp(x_static_raw[..., IDX_STATIC_EPSB:IDX_STATIC_EPSB + 1], min=0.5, max=1.0)
         epsg = torch.clamp(x_static_raw[..., IDX_STATIC_EPSG:IDX_STATIC_EPSG + 1], min=0.5, max=1.0)
@@ -949,12 +964,11 @@ class ConservingPhysicsHybridModel(nn.Module):
         q = x_dyn_raw[..., SLICE_DYN_Q]
         rho = torch.clamp(x_dyn_raw[..., SLICE_DYN_RHO], min=0.5)
         p_sfc = torch.clamp(x_dyn_raw[..., IDX_DYN_P_SFC:IDX_DYN_P_SFC + 1], min=50000.0)
-        sw_tot = torch.clamp(
-            x_dyn_raw[..., IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1]
-            + x_dyn_raw[..., IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1],
-            min=0.0,
-        )
+        swddir = torch.clamp(x_dyn_raw[..., IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1], min=0.0)
+        swddif = torch.clamp(x_dyn_raw[..., IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1], min=0.0)
+        sw_tot = torch.clamp(swddir + swddif, min=0.0)
         glw = x_dyn_raw[..., IDX_DYN_GLW:IDX_DYN_GLW + 1]
+        cos_z = torch.clamp(x_dyn_raw[..., IDX_DYN_COS_ZEN:IDX_DYN_COS_ZEN + 1], min=0.0, max=1.0)
         hsequip_mult = torch.clamp(x_dyn_raw[..., IDX_DYN_HSEQUIP:IDX_DYN_HSEQUIP + 1], min=0.0)
         rainbl = torch.clamp(x_dyn_raw[..., IDX_DYN_RAINBL:IDX_DYN_RAINBL + 1], min=0.0)
 
@@ -992,11 +1006,15 @@ class ConservingPhysicsHybridModel(nn.Module):
         v_fps = vett / 0.3048
         hc_w_lo = 5.678 * (1.09 + 0.23 * v_fps)
         hc_w_hi = 5.678 * 0.53 * torch.pow(torch.clamp(v_fps, min=0.1), 0.78)
-        hc_wall = torch.minimum(torch.where(vett < 4.88, hc_w_lo, hc_w_hi), rho * cp_u / dt)
+        hc_wall = torch.where(vett < 4.88, hc_w_lo, hc_w_hi)
+        if not self.uncapped_wall_hc:
+            hc_wall = torch.minimum(hc_wall, rho * cp_u / dt)
 
         hc_g_lo = 5.678 * (0.99 + 0.21 * v_fps)
         hc_g_hi = 5.678 * 0.50 * torch.pow(torch.clamp(v_fps, min=0.1), 0.78)
-        hc_win = torch.minimum(torch.where(vett < 4.88, hc_g_lo, hc_g_hi), rho * cp_u / dt)
+        hc_win = torch.where(vett < 4.88, hc_g_lo, hc_g_hi)
+        if not self.uncapped_wall_hc:
+            hc_win = torch.minimum(hc_win, rho * cp_u / dt)
 
         wall_geom = 2.0 * pb / (torch.clamp(ws + bs, min=1.0) * vl * rho * cp_u)
         fact_road = street_f / (vl[..., 0:1] * DZ_U)
@@ -1030,41 +1048,132 @@ class ConservingPhysicsHybridModel(nn.Module):
             t_target_heat = torch.minimum(t_lo, t_in_n + 0.001 * dt)
             q_target_dry = torch.maximum(torch.full_like(q_in_n, 0.010), q_in_n - 1.0e-6 * dt)
 
-        day_mask = (sw_tot > 1.0e-6).to(z.dtype)
-        rs_abs = sw_tot * torch.sigmoid(raw[..., 3 * NZ_CANOPY:3 * NZ_CANOPY + 1]) * day_mask
-
-        # D1: 4-way SW partition (road, roof, wall, window->indoor) + 3-way LW partition (road, roof, wall)
-        sw_logits = torch.cat([
-            env_raw[..., 0:3],
-            env_raw[..., 3:4] + torch.log(torch.clamp(pwin, min=1.0e-4)),
-        ], dim=-1)
-        w_sw = F.softmax(sw_logits, dim=-1)
-        w_lw = F.softmax(env_raw[..., 4:7], dim=-1)
-        q_sw_in = w_sw[..., 3:4] * rs_abs
-
         pb_sum = torch.clamp(torch.sum(pb, dim=-1, keepdim=True), min=0.2)
         wall_area_f = torch.clamp(2.0 * pb_sum * DZ_U / torch.clamp(ws + bs, min=1.0), min=0.05)
 
-        if self.rc_v3_bounds:
+        day_mask = (sw_tot > 1.0e-6).to(z.dtype)
+        w_lw = F.softmax(env_raw[..., 4:7], dim=-1)
+
+        if self.use_2d_radiosity:
+            # Closed-form 2D Effective Canyon Radiosity (SW + LW, exact multiple reflections)
+            albwin = 0.1426
+            emwin = 0.9
+            albw_eff = (1.0 - pwin) * albb + pwin * albwin
+            emw_eff = (1.0 - pwin) * epsb + pwin * emwin
+            rhog_lw = 1.0 - epsg
+            rhow_lw = 1.0 - emw_eff
+
+            h_can = pb_sum * DZ_U
+            ws_cl = torch.clamp(ws, min=1.0)
+            r_can = h_can / ws_cl
+            diag_c = torch.sqrt(1.0 + r_can * r_can)
+            psi_gs = diag_c - r_can
+            psi_gw = 0.5 * (1.0 + r_can - diag_c)
+            psi_wg = psi_gw / r_can
+            psi_ww = torch.clamp(1.0 - 2.0 * psi_wg, min=0.0)
+
+            # WRF icBEP diffuse SW sky view factors (hut_wrf = z_max + 10 m)
+            z_max = torch.clamp(torch.sum((pb > 0.0).to(z.dtype), dim=-1, keepdim=True) * DZ_U, min=1.0)
+            z_max = torch.maximum(z_max, h_can)
+            r_sw = (z_max + 10.0) / ws_cl
+            d_sw = torch.sqrt(1.0 + r_sw * r_sw)
+            psi_gs_sw = d_sw - r_sw
+            dz_r = (z_max + 10.0 - h_can) / ws_cl
+            psi_ws_sw = torch.clamp((r_can + torch.sqrt(1.0 + dz_r * dz_r) - d_sw) / (2.0 * r_can), min=0.0)
+
+            det_sw = torch.clamp((1.0 - albw_eff * psi_ww) - 2.0 * albg * albw_eff * psi_gw * psi_wg, min=1.0e-4)
+            det_lw = torch.clamp((1.0 - rhow_lw * psi_ww) - 2.0 * rhog_lw * rhow_lw * psi_gw * psi_wg, min=1.0e-4)
+
+            tan_z = torch.sqrt(torch.clamp(1.0 - cos_z * cos_z, min=0.0)) / torch.clamp(cos_z, min=0.05)
+            fg_base = torch.clamp(1.0 - 0.63661977 * r_can * tan_z, min=0.0, max=1.0)
+            fg_dir = torch.clamp(fg_base + 0.15 * torch.tanh(env_raw[..., 0:1]), min=0.0, max=1.0)
+            s_g0 = fg_dir * swddir + psi_gs_sw * swddif
+            s_w0 = ((1.0 - fg_dir) / (2.0 * r_can)) * swddir + psi_ws_sw * swddif
+            i_g_sw = ((1.0 - albw_eff * psi_ww) * s_g0 + 2.0 * albw_eff * psi_gw * s_w0) / det_sw
+            i_w_sw = (albg * psi_wg * s_g0 + s_w0) / det_sw
+
+            m_sw_g = 1.0 + 0.04 * torch.tanh(env_raw[..., 1:2])
+            m_sw_w = 1.0 + 0.04 * torch.tanh(env_raw[..., 2:3])
+            f_win_in = 0.55 + 0.45 * torch.sigmoid(env_raw[..., 3:4])
+            m_sw_can = 1.0 + 0.04 * torch.tanh(raw[..., 3 * NZ_CANOPY:3 * NZ_CANOPY + 1])
+
+            sw_road_u = street_f * (1.0 - albg) * i_g_sw * m_sw_g * m_sw_can * day_mask
+            sw_roof_u = plan_f * (1.0 - albr) * sw_tot * day_mask
+            sw_win_tot_u = wall_area_f * pwin * (1.0 - albwin) * i_w_sw * m_sw_can * day_mask
+            sw_wall_u = (
+                wall_area_f * (1.0 - pwin) * (1.0 - albb) * i_w_sw * m_sw_w * m_sw_can * day_mask
+                + (1.0 - f_win_in) * sw_win_tot_u
+            )
+            sw_win_u = f_win_in * sw_win_tot_u
+            rs_sum_u = sw_road_u + sw_roof_u + sw_wall_u + sw_win_u
+            sw_cap = torch.minimum(torch.ones_like(rs_sum_u), sw_tot / torch.clamp(rs_sum_u, min=1.0e-6))
+
+            sw_road = sw_road_u * sw_cap
+            sw_roof = sw_roof_u * sw_cap
+            sw_wall = sw_wall_u * sw_cap
+            q_sw_in = sw_win_u * sw_cap
+            rs_abs = sw_road + sw_roof + sw_wall + q_sw_in
+
+            def _lw_radiosity_2d(tg_in, tr_in, tw_in, twin_in):
+                e_g = epsg * SIGMA_SB * torch.pow(tg_in, 4)
+                e_r = epsr * SIGMA_SB * torch.pow(tr_in, 4)
+                e_w = ((1.0 - pwin) * epsb * torch.pow(tw_in, 4) + pwin * emwin * torch.pow(twin_in, 4)) * SIGMA_SB
+                b_g_lw = psi_gs * glw + 2.0 * psi_gw * e_w
+                b_w_lw = psi_wg * glw + psi_wg * e_g + psi_ww * e_w
+                l_g = ((1.0 - rhow_lw * psi_ww) * b_g_lw + 2.0 * rhow_lw * psi_gw * b_w_lw) / det_lw
+                l_w = (rhog_lw * psi_wg * b_g_lw + b_w_lw) / det_lw
+                lw_g_b = street_f * (epsg * l_g - e_g)
+                lw_r_b = plan_f * (epsr * glw - e_r)
+                lw_w_b = wall_area_f * (emw_eff * l_w - e_w)
+                lw_b_tot = lw_g_b + lw_r_b + lw_w_b
+                rl_b = glw - lw_b_tot
+                rl_l = rl_b + 15.0 * torch.tanh(raw[..., 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2])
+                rl_u = 50.0 + 50.0 * smooth_pos((rl_l - 50.0) / 50.0)
+                lw_del = (glw - rl_u) - lw_b_tot
+                return rl_u, lw_g_b + w_lw[..., 0:1] * lw_del, lw_r_b + w_lw[..., 1:2] * lw_del, lw_w_b + w_lw[..., 2:3] * lw_del
+        else:
+            rs_abs = sw_tot * torch.sigmoid(raw[..., 3 * NZ_CANOPY:3 * NZ_CANOPY + 1]) * day_mask
+
+            # D1: 4-way SW partition (road, roof, wall, window->indoor) + 3-way LW partition (road, roof, wall)
+            sw_logits = torch.cat([
+                env_raw[..., 0:3],
+                env_raw[..., 3:4] + torch.log(torch.clamp(pwin, min=1.0e-4)),
+            ], dim=-1)
+            w_sw = F.softmax(sw_logits, dim=-1)
+            sw_road = w_sw[..., 0:1] * rs_abs
+            sw_roof = w_sw[..., 1:2] * rs_abs
+            sw_wall = w_sw[..., 2:3] * rs_abs
+            q_sw_in = w_sw[..., 3:4] * rs_abs
+
+        if self.rc_v3_bounds or self.rc_v4_bounds:
             def _cap_mult(raw_v):
                 return torch.exp(torch.clamp(raw_v, min=-1.5, max=1.5))
 
             def _cond_mult(raw_v):
                 return torch.exp(torch.clamp(raw_v, min=-1.0, max=1.0))
 
-            # Option 3 (v3): Recentered wall skin (4.0 cm) & physically centered, tightened conductances
+            # Option 3 (v3/v4): Recentered wall skin (4.0 cm) & physically centered conductances
+            # v4 widens u_deep_road ceiling [-1.5, 2.0] to eliminate 14.2% clamping in open LCZs
             c_s_road = torch.clamp(street_f * capg * (0.015 * _cap_mult(env_raw[..., 7:8])), min=1.5e3)
             c_d_road = torch.clamp(street_f * capg * (0.50 * _cap_mult(env_raw[..., 8:9])), min=1.0e4)
             u_sd_road = street_f * aksg * (8.0 * _cond_mult(env_raw[..., 9:10]))
-            u_deep_road = street_f * aksg * (4.0 * _cond_mult(env_raw[..., 10:11]))
+            if self.rc_v4_bounds:
+                u_deep_road = street_f * aksg * (4.0 * torch.exp(torch.clamp(env_raw[..., 10:11], min=-1.5, max=2.0)))
+            else:
+                u_deep_road = street_f * aksg * (4.0 * _cond_mult(env_raw[..., 10:11]))
 
             c_s_roof = torch.clamp(plan_f * capr * (0.015 * _cap_mult(env_raw[..., 11:12])), min=1.5e3)
             c_d_roof = torch.clamp(plan_f * capr * (0.25 * _cap_mult(env_raw[..., 12:13])), min=1.0e4)
             u_sd_roof = plan_f * aksr * (8.0 * _cond_mult(env_raw[..., 13:14]))
             u_in_roof = plan_f * (3.0 * _cond_mult(env_raw[..., 14:15]))
 
-            c_s_wall = torch.clamp(wall_area_f * capb * (0.040 * _cap_mult(env_raw[..., 15:16])), min=1.5e3)
-            c_d_wall = torch.clamp(wall_area_f * capb * (0.22 * _cap_mult(env_raw[..., 16:17])), min=1.0e4)
+            if self.implicit_wall_corrector:
+                # v5: Implicit Stage-2 wall corrector unconditionally stabilizes thin 1.5 cm wall skin & 15 cm core
+                c_s_wall = torch.clamp(wall_area_f * capb * (0.015 * _cap_mult(env_raw[..., 15:16])), min=1.5e3)
+                c_d_wall = torch.clamp(wall_area_f * capb * (0.15 * _cap_mult(env_raw[..., 16:17])), min=1.0e4)
+            else:
+                c_s_wall = torch.clamp(wall_area_f * capb * (0.040 * _cap_mult(env_raw[..., 15:16])), min=1.5e3)
+                c_d_wall = torch.clamp(wall_area_f * capb * (0.22 * _cap_mult(env_raw[..., 16:17])), min=1.0e4)
             u_sd_wall = wall_area_f * aksb * (8.0 * _cond_mult(env_raw[..., 17:18]))
             u_in_wall = wall_area_f * (3.0 * _cond_mult(env_raw[..., 18:19]))
 
@@ -1157,13 +1266,25 @@ class ConservingPhysicsHybridModel(nn.Module):
             hc_roof_tot = torch.sum(ss_shift * plan_f * mask_tq * (hc_roof0 / exner + h_lat_roof), dim=-1, keepdim=True)
             h_ext_roof = hc_roof_tot + plan_f * 4.0 * epsr * SIGMA_SB * torch.pow(t_roof_s_n, 3)
 
-            hc_wall_tot = torch.sum((1.0 - pwin) * wall_geom * rho * cp_u * mask_tq * vl * hc_wall / exner, dim=-1, keepdim=True)
+            if self.implicit_wall_corrector:
+                # Exact d(h_wall_to_air)/d(t_wall_s) including DZ_U inside vol_wt = rho * vl * DZ_U
+                hc_wall_tot = torch.sum((1.0 - pwin) * wall_geom * vol_wt * cp_u * mask_tq * hc_wall / exner, dim=-1, keepdim=True)
+            else:
+                hc_wall_tot = torch.sum((1.0 - pwin) * wall_geom * rho * cp_u * mask_tq * vl * hc_wall / exner, dim=-1, keepdim=True)
             h_ext_wall = hc_wall_tot + wall_area_f * 4.0 * epsb * SIGMA_SB * torch.pow(t_wall_s_n, 3)
 
-            t_eff_rad0 = street_f * t_road_s_n + plan_f * (0.5 * t_roof_s_n + 0.5 * t_wall_s_n)
-            rl_lin0 = emiss * SIGMA_SB * torch.pow(t_eff_rad0, 4) + raw[..., 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * 50.0
-            rl_up0 = 50.0 + 50.0 * smooth_pos((rl_lin0 - 50.0) / 50.0)
-            lw_net0 = glw - rl_up0
+            if self.use_2d_radiosity:
+                rl_up0, lw0_road, lw0_roof, lw0_wall = _lw_radiosity_2d(
+                    t_road_s_n, t_roof_s_n, t_wall_s_n, t_win_next
+                )
+            else:
+                t_eff_rad0 = street_f * t_road_s_n + plan_f * (0.5 * t_roof_s_n + 0.5 * t_wall_s_n)
+                rl_lin0 = emiss * SIGMA_SB * torch.pow(t_eff_rad0, 4) + raw[..., 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * 50.0
+                rl_up0 = 50.0 + 50.0 * smooth_pos((rl_lin0 - 50.0) / 50.0)
+                lw_net0 = glw - rl_up0
+                lw0_road = w_lw[..., 0:1] * lw_net0
+                lw0_roof = w_lw[..., 1:2] * lw_net0
+                lw0_wall = w_lw[..., 2:3] * lw_net0
 
             h_road0_air = torch.sum((-sf_road0 / (rho[..., 0:1] * cp_u)) * fact_road * mask_tq[..., 0:1] * vol_wt[..., 0:1] * cp_u, dim=-1, keepdim=True)
             le_road0_air = torch.sum((-lf_road0 / (rho[..., 0:1] * latent)) * fact_road * mask_tq[..., 0:1] * vol_wt[..., 0:1] * latent, dim=-1, keepdim=True)
@@ -1171,9 +1292,9 @@ class ConservingPhysicsHybridModel(nn.Module):
             le_roof0_air = torch.sum((-lf_roof0 / (rho * latent)) * fact_roof * mask_tq * vol_wt * latent, dim=-1, keepdim=True)
             h_wall0_air = torch.sum(bt_wall0 * mask_tq * vol_wt * cp_u, dim=-1, keepdim=True)
 
-            q0_road = w_sw[..., 0:1] * rs_abs + w_lw[..., 0:1] * lw_net0 - h_road0_air - le_road0_air
-            q0_roof = w_sw[..., 1:2] * rs_abs + w_lw[..., 1:2] * lw_net0 - h_roof0_air - le_roof0_air
-            q0_wall = w_sw[..., 2:3] * rs_abs + w_lw[..., 2:3] * lw_net0 - h_wall0_air
+            q0_road = sw_road + lw0_road - h_road0_air - le_road0_air
+            q0_roof = sw_roof + lw0_roof - h_roof0_air - le_roof0_air
+            q0_wall = sw_wall + lw0_wall - h_wall0_air
 
             dx_rs_p, _, _, _, _ = _solve_rc_2node_delta_torch(
                 t_road_s_n, t_road_d_n, tglend, q0_road, c_s_road, c_d_road, u_sd_road, u_deep_road, dt, h_ext=h_ext_road
@@ -1251,20 +1372,35 @@ class ConservingPhysicsHybridModel(nn.Module):
         h_surf_tot = h_road_to_air + h_roof_to_air + h_wall_to_air
         le_surf_tot = le_road_to_air + le_roof_to_air
 
-        t_eff_rad = street_f * t_road_flux + plan_f * (0.5 * t_roof_flux + 0.5 * t_wall_flux)
-        rl_anchor = emiss * SIGMA_SB * torch.pow(t_eff_rad, 4)
-        rl_lin = rl_anchor + raw[..., 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * 50.0
-        rl_up = 50.0 + 50.0 * smooth_pos((rl_lin - 50.0) / 50.0)
+        if self.use_2d_radiosity:
+            rl_up, lw_road, lw_roof, lw_wall = _lw_radiosity_2d(
+                t_road_flux, t_roof_flux, t_wall_flux, t_win_next
+            )
+        else:
+            t_eff_rad = street_f * t_road_flux + plan_f * (0.5 * t_roof_flux + 0.5 * t_wall_flux)
+            rl_anchor = emiss * SIGMA_SB * torch.pow(t_eff_rad, 4)
+            rl_lin = rl_anchor + raw[..., 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * 50.0
+            rl_up = 50.0 + 50.0 * smooth_pos((rl_lin - 50.0) / 50.0)
+            lw_net_tot = glw - rl_up
+            lw_road = w_lw[..., 0:1] * lw_net_tot
+            lw_roof = w_lw[..., 1:2] * lw_net_tot
+            lw_wall = w_lw[..., 2:3] * lw_net_tot
+
         ts_urb = torch.pow(rl_up / (emiss * SIGMA_SB), 0.25)
 
         r_net_tot = rs_abs + glw - rl_up
         grdflx = r_net_tot - h_surf_tot - le_surf_tot
 
         # 6. Conserving Corrector Step: Exact D1 + D2 + D3 First-Law Conservation
-        lw_net_tot = glw - rl_up
-        q_ext_road = w_sw[..., 0:1] * rs_abs + w_lw[..., 0:1] * lw_net_tot - h_road_to_air - le_road_to_air
-        q_ext_roof = w_sw[..., 1:2] * rs_abs + w_lw[..., 1:2] * lw_net_tot - h_roof_to_air - le_roof_to_air
-        q_ext_wall = w_sw[..., 2:3] * rs_abs + w_lw[..., 2:3] * lw_net_tot - h_wall_to_air
+        q_ext_road = sw_road + lw_road - h_road_to_air - le_road_to_air
+        q_ext_roof = sw_roof + lw_roof - h_roof_to_air - le_roof_to_air
+        use_imp_wall = self.implicit_wall_corrector and self.use_envelope_rc
+        if use_imp_wall:
+            q_ext_wall_solve = sw_wall + lw_wall - h_wall0_air
+            h_ext_wall_s2 = hc_wall_tot
+        else:
+            q_ext_wall_solve = sw_wall + lw_wall - h_wall_to_air
+            h_ext_wall_s2 = 0.0
 
         dx_rs, dx_rd, _, _, _ = _solve_rc_2node_delta_torch(
             t_road_s_n, t_road_d_n, tglend, q_ext_road, c_s_road, c_d_road, u_sd_road, u_deep_road, dt
@@ -1273,7 +1409,8 @@ class ConservingPhysicsHybridModel(nn.Module):
             t_roof_s_n, t_roof_d_n, t_in_n, q_ext_roof, c_s_roof, c_d_roof, u_sd_roof, u_in_roof, dt
         )
         dx_ws0, dx_wd0, s_ws, s_wd, u_eff_wall = _solve_rc_2node_delta_torch(
-            t_wall_s_n, t_wall_i_n, t_in_n, q_ext_wall, c_s_wall, c_d_wall, u_sd_wall, u_in_wall, dt
+            t_wall_s_n, t_wall_i_n, t_in_n, q_ext_wall_solve, c_s_wall, c_d_wall, u_sd_wall, u_in_wall, dt,
+            h_ext=h_ext_wall_s2,
         )
 
         q_env0 = (
@@ -1301,20 +1438,26 @@ class ConservingPhysicsHybridModel(nn.Module):
                 c_ac_dehum = m_dehum / cop
                 c_ac_heat = q_heat_room / cop
                 cm_ac = c_ac_cool_base + c_ac_dehum + c_ac_heat
-                h_ac_out = q_cool_room + c_ac_cool_base
+                h_ac_out = (q_cool_room + c_ac_cool_base + c_ac_dehum) if self.use_ac_latent_exhaust else (q_cool_room + c_ac_cool_base)
 
                 pb_pos = (pb > 0.0).to(z.dtype)
                 ac_logits = torch.log(torch.clamp(pb, min=1.0e-8)) + 0.5 * torch.tanh(raw[..., 2 * NZ_CANOPY:3 * NZ_CANOPY])
                 w_ac = F.softmax(torch.where(pb > 0.0, ac_logits, torch.full_like(ac_logits, -1.0e9)), dim=-1) * pb_pos
                 w_ac = w_ac / torch.clamp(torch.sum(w_ac, dim=-1, keepdim=True), min=1.0e-8)
                 b_ac = (w_ac * h_ac_out) / (vol_wt * cp_u) * mask_ac
+                if self.use_ac_latent_exhaust:
+                    bq_ac = (w_ac * m_dehum) / (vol_wt * latent) * mask_ac
+                else:
+                    bq_ac = torch.zeros_like(pt)
             else:
                 rhs_in = q_env0 + q_vent_t0 + q_sw_in + q_int_urb - q_cool_room + q_heat_room
                 dx_in = (dt * rhs_in) / c_in_eff
                 dq_in = (dt * (m_vent_0 + m_int_urb - m_dehum)) / ql_in_eff
+                bq_ac = torch.zeros_like(pt)
         else:
             dx_in = raw_s[..., 7:8]
             dq_in = raw_s[..., 8:9]
+            bq_ac = torch.zeros_like(pt)
             if self.use_analytical_hvac:
                 q_cool_room = torch.zeros_like(t_in_n)
                 q_heat_room = torch.zeros_like(t_in_n)
@@ -1351,12 +1494,25 @@ class ConservingPhysicsHybridModel(nn.Module):
         t_in_next = torch.clamp(t_in_next_lin, min=150.0, max=450.0)
         q_in_next = torch.clamp(q_in_next_lin, min=1.0e-6, max=0.06)
 
+        if use_imp_wall:
+            # Final wall sensible flux evaluated at solved T_wall^{n+1} -> exact A + D2 conservation
+            bt_wall = wall_geom * (
+                (1.0 - pwin) * hc_wall * (t_wall_s_next / exner - pt)
+                + pwin * hc_win * (t_win_next / exner - pt)
+            )
+            h_wall_to_air = torch.sum(bt_wall * mask_tq * vol_wt * cp_u, dim=-1, keepdim=True)
+            h_surf_tot = h_road_to_air + h_roof_to_air + h_wall_to_air
+            grdflx = r_net_tot - h_surf_tot - le_surf_tot
+            q_ext_wall = sw_wall + lw_wall - h_wall_to_air
+        else:
+            q_ext_wall = q_ext_wall_solve
+
         # 7. Reciprocal Natural Ventilation Tendencies at exact output (T_in^{n+1}, q_in^{n+1})
         bt_vent = -vent_rate * (pt * exner - t_in_next)
         bq_vent = -vent_rate * (q - q_in_next)
 
         b_t = (bt_wall + bt_roof + bt_road + bt_vent + b_ac + db_t_res) * mask_tq
-        b_q = (bq_roof + bq_road + bq_vent + db_q_res) * mask_tq
+        b_q = (bq_roof + bq_road + bq_vent + bq_ac + db_q_res) * mask_tq
 
         y_phys = torch.cat([b_t, b_q, b_ac, rs_abs, rl_up, grdflx, ts_urb, cm_ac, t_in_next, q_in_next], dim=-1)
         s_phys_next = torch.cat([

@@ -32,10 +32,14 @@ module module_sf_bep_bem_ml
   integer,  parameter :: IN_DIM      = 182
   integer,  parameter :: RAW_OUT_DIM = 49
   integer,  parameter :: RAW_ENV_DIM = 22
-  logical,  parameter :: USE_INDOOR_ODE      = .true.
-  logical,  parameter :: USE_ENVELOPE_RC     = .true.
-  logical,  parameter :: USE_ANALYTICAL_HVAC = .true.
-  logical,  parameter :: RC_V3_BOUNDS        = .true.
+  logical,  parameter :: USE_INDOOR_ODE        = .true.
+  logical,  parameter :: USE_ENVELOPE_RC       = .true.
+  logical,  parameter :: USE_ANALYTICAL_HVAC   = .true.
+  logical,  parameter :: RC_V3_BOUNDS          = .true.
+  logical,  parameter :: UNCAPPED_WALL_HC      = .true.
+  logical,  parameter :: USE_AC_LATENT_EXHAUST = .true.
+  logical,  parameter :: RC_V4_BOUNDS          = .true.
+  logical,  parameter :: USE_2D_RADIOSITY      = .true.
   real(sp), parameter :: DELTA_SCALE = 0.20000000_sp
   real(sp), parameter :: DT_URB      = 300.0000_sp
   real(sp), parameter :: DZ_U        = 5.0000_sp
@@ -100,6 +104,37 @@ contains
     real(sp), intent(in) :: x
     cond_mult = exp(max(-1.0_sp, min(1.0_sp, x)))
   end function cond_mult
+
+  pure subroutine lw_radiosity_2d(tg_in, tr_in, tw_in, twin_in, glw, &
+                                  epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                                  street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                                  raw_rl, w_lw, rl_u, lw_g, lw_r, lw_w)
+    real(sp), intent(in)  :: tg_in, tr_in, tw_in, twin_in, glw
+    real(sp), intent(in)  :: epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw
+    real(sp), intent(in)  :: street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw
+    real(sp), intent(in)  :: raw_rl, w_lw(3)
+    real(sp), intent(out) :: rl_u, lw_g, lw_r, lw_w
+    real(sp) :: e_g, e_r, e_w, b_g_lw, b_w_lw, l_g, l_w, lw_g_b, lw_r_b, lw_w_b, lw_b_tot, rl_b, rl_l, lw_del
+
+    e_g = epsg * SIGMA_SB * (tg_in ** 4)
+    e_r = epsr * SIGMA_SB * (tr_in ** 4)
+    e_w = ((1.0_sp - pwin) * epsb * (tw_in ** 4) + pwin * 0.9_sp * (twin_in ** 4)) * SIGMA_SB
+    b_g_lw = psi_gs * glw + 2.0_sp * psi_gw * e_w
+    b_w_lw = psi_wg * glw + psi_wg * e_g + psi_ww * e_w
+    l_g = ((1.0_sp - rhow_lw * psi_ww) * b_g_lw + 2.0_sp * rhow_lw * psi_gw * b_w_lw) / det_lw
+    l_w = (rhog_lw * psi_wg * b_g_lw + b_w_lw) / det_lw
+    lw_g_b = street_f * (epsg * l_g - e_g)
+    lw_r_b = plan_f * (epsr * glw - e_r)
+    lw_w_b = wall_area_f * (emw_eff * l_w - e_w)
+    lw_b_tot = lw_g_b + lw_r_b + lw_w_b
+    rl_b = glw - lw_b_tot
+    rl_l = rl_b + 15.0_sp * tanh(raw_rl)
+    rl_u = 50.0_sp + 50.0_sp * softplus4((rl_l - 50.0_sp) / 50.0_sp)
+    lw_del = (glw - rl_u) - lw_b_tot
+    lw_g = lw_g_b + w_lw(1) * lw_del
+    lw_r = lw_r_b + w_lw(2) * lw_del
+    lw_w = lw_w_b + w_lw(3) * lw_del
+  end subroutine lw_radiosity_2d
 
   pure subroutine softmax_n(n_len, x, w)
     integer,  intent(in)  :: n_len
@@ -257,12 +292,18 @@ contains
     real(sp) :: ss_c(NZ_CANOPY), pb_c(NZ_CANOPY), ss_sh(NZ_CANOPY), vl_c(NZ_CANOPY), vol_wt(NZ_CANOPY)
     real(sp) :: u_c(NZ_CANOPY), v_c(NZ_CANOPY), pt_c(NZ_CANOPY), q_c(NZ_CANOPY), rho_c(NZ_CANOPY)
     real(sp) :: p_lvl(NZ_CANOPY), exner(NZ_CANOPY), m_tq(NZ_CANOPY), m_ac(NZ_CANOPY)
-    real(sp) :: bt_w(NZ_CANOPY), bt_r(NZ_CANOPY), bq_r(NZ_CANOPY), b_ac_arr(NZ_CANOPY)
+    real(sp) :: bt_w(NZ_CANOPY), bt_r(NZ_CANOPY), bq_r(NZ_CANOPY), b_ac_arr(NZ_CANOPY), bq_ac_arr(NZ_CANOPY)
     real(sp) :: raw_s(9), raw_i(RAW_OUT_DIM), env_i(RAW_ENV_DIM), sw_lgt(4), w_sw(4), w_lw(3)
     real(sp) :: hc_w_arr(NZ_CANOPY), hc_g_arr(NZ_CANOPY), wg_arr(NZ_CANOPY)
-    real(sp) :: bs, ws, plan_f, street_f, z0r, z0g, albr, albg, epsr, epsb, epsg, emiss, tglend, pwin, beta
+    real(sp) :: bs, ws, plan_f, street_f, z0r, z0g, albr, albb, albg, albr_c, albb_c, albg_c
+    real(sp) :: epsr, epsb, epsg, emiss, tglend, pwin, beta
     real(sp) :: capr, capb, capg, aksr, aksb, aksg, perflo, hsequip_sf, hsequip_m
-    real(sp) :: cop, sw_cond, ac_frac, targ, gap, ac_en, p_sfc, sw_tot, glw, rainbl
+    real(sp) :: cop, sw_cond, ac_frac, targ, gap, ac_en, p_sfc, swddir, swddif, sw_tot, glw, cos_z, rainbl
+    real(sp) :: albw_eff, emw_eff, rhog_lw, rhow_lw, h_can, z_max, ws_cl, r_can, diag_c
+    real(sp) :: psi_gs, psi_gw, psi_wg, psi_ww, r_sw, d_sw, psi_gs_sw, dz_r, psi_ws_sw, det_sw, det_lw
+    real(sp) :: tan_z, fg_base, fg_dir, s_g0, s_w0, i_g_sw, i_w_sw, m_sw_g, m_sw_w, f_win_in, m_sw_can
+    real(sp) :: sw_road_u, sw_roof_u, sw_win_tot_u, sw_wall_u, sw_win_u, rs_sum_u, sw_cap, sw_road, sw_roof, sw_wall
+    real(sp) :: lw0_g, lw0_r, lw0_w, lw_g, lw_r, lw_w
     real(sp) :: h_mean, pb_sum, pb_sum_cl, wall_area_f, aspect, ss_tot, pb_tot, pt_roof_eff, pt_wall_eff
     real(sp) :: t0_c, es0, qs0, q_def, spd0, spd4, spd14
     real(sp) :: t_rs_n, t_rd_n, t_fs_n, t_fd_n, t_ws_n, t_wi_n, t_win_n, t_in_n, q_in_n
@@ -406,6 +447,9 @@ contains
       aksr       = max(x_static(i, 43), 0.05_sp)
       aksb       = max(x_static(i, 44), 0.05_sp)
       aksg       = max(x_static(i, 45), 0.05_sp)
+      albr_c     = max(0.01_sp, min(0.95_sp, x_static(i, 46)))
+      albb_c     = max(0.01_sp, min(0.95_sp, x_static(i, 47)))
+      albg_c     = max(0.01_sp, min(0.95_sp, x_static(i, 48)))
       epsr       = max(0.5_sp, min(1.0_sp, x_static(i, 49)))
       epsb       = max(0.5_sp, min(1.0_sp, x_static(i, 50)))
       epsg       = max(0.5_sp, min(1.0_sp, x_static(i, 51)))
@@ -431,8 +475,11 @@ contains
       q_c       = x_dyn(i, 46:60)
       rho_c     = max(x_dyn(i, 61:75), 0.5_sp)
       p_sfc     = max(x_dyn(i, 76), 50000.0_sp)
-      sw_tot    = max(0.0_sp, x_dyn(i, 77) + x_dyn(i, 78))
+      swddir    = max(0.0_sp, x_dyn(i, 77))
+      swddif    = max(0.0_sp, x_dyn(i, 78))
+      sw_tot    = max(0.0_sp, swddir + swddif)
       glw       = x_dyn(i, 79)
+      cos_z     = max(0.0_sp, min(1.0_sp, x_dyn(i, 80)))
       hsequip_m = max(0.0_sp, x_dyn(i, 85))
       rainbl    = max(0.0_sp, x_dyn(i, 86))
 
@@ -481,8 +528,13 @@ contains
           hc_w = 5.678_sp * 0.53_sp * (max(v_fps, 0.1_sp) ** 0.78_sp)
           hc_g = 5.678_sp * 0.50_sp * (max(v_fps, 0.1_sp) ** 0.78_sp)
         end if
-        hc_w_arr(k) = min(hc_w, rho_c(k) * CP_U / DT_URB)
-        hc_g_arr(k) = min(hc_g, rho_c(k) * CP_U / DT_URB)
+        if (UNCAPPED_WALL_HC) then
+          hc_w_arr(k) = hc_w
+          hc_g_arr(k) = hc_g
+        else
+          hc_w_arr(k) = min(hc_w, rho_c(k) * CP_U / DT_URB)
+          hc_g_arr(k) = min(hc_g, rho_c(k) * CP_U / DT_URB)
+        end if
         wg_arr(k)   = 2.0_sp * pb_c(k) / (max(ws + bs, 1.0_sp) * vl_c(k) * rho_c(k) * CP_U)
         b_ac_arr(k) = softplus4(raw_i(2*NZ_CANOPY + k)) * y_std(2*NZ_CANOPY + k) * m_ac(k)
       end do
@@ -511,26 +563,98 @@ contains
         q_tgt_d = max(0.010_sp, q_in_n - 1.0e-6_sp * DT_URB)
       end if
 
-      if (sw_tot > 1.0e-6_sp) then
-        rs_abs = sw_tot * sigmoid(raw_i(3*NZ_CANOPY + 1))
-      else
-        rs_abs = 0.0_sp
-      end if
-
-      sw_lgt(1:3) = env_i(1:3)
-      sw_lgt(4)   = env_i(4) + log(max(pwin, 1.0e-4_sp))
-      call softmax_n(4, sw_lgt, w_sw)
-      call softmax_n(3, env_i(5:7), w_lw)
-      q_sw_in = w_sw(4) * rs_abs
-
       pb_sum_cl   = max(sum(pb_c), 0.2_sp)
       wall_area_f = max(2.0_sp * pb_sum_cl * DZ_U / max(ws + bs, 1.0_sp), 0.05_sp)
+      call softmax_n(3, env_i(5:7), w_lw)
 
-      if (RC_V3_BOUNDS) then
+      if (USE_2D_RADIOSITY) then
+        albw_eff = (1.0_sp - pwin) * albb_c + pwin * 0.1426_sp
+        emw_eff  = (1.0_sp - pwin) * epsb   + pwin * 0.9_sp
+        rhog_lw  = 1.0_sp - epsg
+        rhow_lw  = 1.0_sp - emw_eff
+
+        h_can  = pb_sum_cl * DZ_U
+        ws_cl  = max(ws, 1.0_sp)
+        r_can  = h_can / ws_cl
+        diag_c = sqrt(1.0_sp + r_can * r_can)
+        psi_gs = diag_c - r_can
+        psi_gw = 0.5_sp * (1.0_sp + r_can - diag_c)
+        psi_wg = psi_gw / r_can
+        psi_ww = max(0.0_sp, 1.0_sp - 2.0_sp * psi_wg)
+
+        z_max = 0.0_sp
+        do k = 1, NZ_CANOPY
+          if (pb_c(k) > 0.0_sp) z_max = z_max + DZ_U
+        end do
+        z_max     = max(max(z_max, 1.0_sp), h_can)
+        r_sw      = (z_max + 10.0_sp) / ws_cl
+        d_sw      = sqrt(1.0_sp + r_sw * r_sw)
+        psi_gs_sw = d_sw - r_sw
+        dz_r      = (z_max + 10.0_sp - h_can) / ws_cl
+        psi_ws_sw = max(0.0_sp, (r_can + sqrt(1.0_sp + dz_r * dz_r) - d_sw) / (2.0_sp * r_can))
+
+        det_sw = max((1.0_sp - albw_eff * psi_ww) - 2.0_sp * albg_c * albw_eff * psi_gw * psi_wg, 1.0e-4_sp)
+        det_lw = max((1.0_sp - rhow_lw  * psi_ww) - 2.0_sp * rhog_lw * rhow_lw * psi_gw * psi_wg, 1.0e-4_sp)
+
+        if (sw_tot > 1.0e-6_sp) then
+          tan_z   = sqrt(max(0.0_sp, 1.0_sp - cos_z * cos_z)) / max(cos_z, 0.05_sp)
+          fg_base = max(0.0_sp, min(1.0_sp, 1.0_sp - 0.63661977_sp * r_can * tan_z))
+          fg_dir  = max(0.0_sp, min(1.0_sp, fg_base + 0.15_sp * tanh(env_i(1))))
+          s_g0    = fg_dir * swddir + psi_gs_sw * swddif
+          s_w0    = ((1.0_sp - fg_dir) / (2.0_sp * r_can)) * swddir + psi_ws_sw * swddif
+          i_g_sw  = ((1.0_sp - albw_eff * psi_ww) * s_g0 + 2.0_sp * albw_eff * psi_gw * s_w0) / det_sw
+          i_w_sw  = (albg_c * psi_wg * s_g0 + s_w0) / det_sw
+
+          m_sw_g   = 1.0_sp + 0.04_sp * tanh(env_i(2))
+          m_sw_w   = 1.0_sp + 0.04_sp * tanh(env_i(3))
+          f_win_in = 0.55_sp + 0.45_sp * sigmoid(env_i(4))
+          m_sw_can = 1.0_sp + 0.04_sp * tanh(raw_i(3*NZ_CANOPY + 1))
+
+          sw_road_u    = street_f * (1.0_sp - albg_c) * i_g_sw * m_sw_g * m_sw_can
+          sw_roof_u    = plan_f * (1.0_sp - albr_c) * sw_tot
+          sw_win_tot_u = wall_area_f * pwin * (1.0_sp - 0.1426_sp) * i_w_sw * m_sw_can
+          sw_wall_u    = wall_area_f * (1.0_sp - pwin) * (1.0_sp - albb_c) * i_w_sw * m_sw_w * m_sw_can &
+                         + (1.0_sp - f_win_in) * sw_win_tot_u
+          sw_win_u     = f_win_in * sw_win_tot_u
+          rs_sum_u  = sw_road_u + sw_roof_u + sw_wall_u + sw_win_u
+          sw_cap    = min(1.0_sp, sw_tot / max(rs_sum_u, 1.0e-6_sp))
+
+          sw_road = sw_road_u * sw_cap
+          sw_roof = sw_roof_u * sw_cap
+          sw_wall = sw_wall_u * sw_cap
+          q_sw_in = sw_win_u  * sw_cap
+          rs_abs  = sw_road + sw_roof + sw_wall + q_sw_in
+        else
+          sw_road = 0.0_sp
+          sw_roof = 0.0_sp
+          sw_wall = 0.0_sp
+          q_sw_in = 0.0_sp
+          rs_abs  = 0.0_sp
+        end if
+      else
+        if (sw_tot > 1.0e-6_sp) then
+          rs_abs = sw_tot * sigmoid(raw_i(3*NZ_CANOPY + 1))
+        else
+          rs_abs = 0.0_sp
+        end if
+        sw_lgt(1:3) = env_i(1:3)
+        sw_lgt(4)   = env_i(4) + log(max(pwin, 1.0e-4_sp))
+        call softmax_n(4, sw_lgt, w_sw)
+        sw_road = w_sw(1) * rs_abs
+        sw_roof = w_sw(2) * rs_abs
+        sw_wall = w_sw(3) * rs_abs
+        q_sw_in = w_sw(4) * rs_abs
+      end if
+
+      if (RC_V3_BOUNDS .or. RC_V4_BOUNDS) then
         c_s_g  = max(street_f * capg * (0.015_sp * cap_mult(env_i(8))),  1.5e3_sp)
         c_d_g  = max(street_f * capg * (0.50_sp  * cap_mult(env_i(9))),  1.0e4_sp)
         u_sd_g = street_f * aksg * (8.0_sp * cond_mult(env_i(10)))
-        u_dp_g = street_f * aksg * (4.0_sp * cond_mult(env_i(11)))
+        if (RC_V4_BOUNDS) then
+          u_dp_g = street_f * aksg * (4.0_sp * exp(max(-1.5_sp, min(2.0_sp, env_i(11)))))
+        else
+          u_dp_g = street_f * aksg * (4.0_sp * cond_mult(env_i(11)))
+        end if
 
         c_s_r  = max(plan_f * capr * (0.015_sp * cap_mult(env_i(12))), 1.5e3_sp)
         c_d_r  = max(plan_f * capr * (0.25_sp  * cap_mult(env_i(13))), 1.0e4_sp)
@@ -635,14 +759,24 @@ contains
         h_ext_r = hc_rf_tot + plan_f * 4.0_sp * epsr * SIGMA_SB * (t_fs_n ** 3)
         h_ext_w = hc_wl_tot + wall_area_f * 4.0_sp * epsb * SIGMA_SB * (t_ws_n ** 3)
 
-        t_ef0 = street_f * t_rs_n + plan_f * (0.5_sp * t_fs_n + 0.5_sp * t_ws_n)
-        rl_l0 = emiss * SIGMA_SB * (t_ef0 ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
-        rl_u0 = 50.0_sp + 50.0_sp * softplus4((rl_l0 - 50.0_sp) / 50.0_sp)
-        lw_n0 = glw - rl_u0
+        if (USE_2D_RADIOSITY) then
+          call lw_radiosity_2d(t_rs_n, t_fs_n, t_ws_n, t_win_n, glw, &
+                               epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                               street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                               raw_i(3*NZ_CANOPY + 2), w_lw, rl_u0, lw0_g, lw0_r, lw0_w)
+        else
+          t_ef0 = street_f * t_rs_n + plan_f * (0.5_sp * t_fs_n + 0.5_sp * t_ws_n)
+          rl_l0 = emiss * SIGMA_SB * (t_ef0 ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
+          rl_u0 = 50.0_sp + 50.0_sp * softplus4((rl_l0 - 50.0_sp) / 50.0_sp)
+          lw_n0 = glw - rl_u0
+          lw0_g = w_lw(1) * lw_n0
+          lw0_r = w_lw(2) * lw_n0
+          lw0_w = w_lw(3) * lw_n0
+        end if
 
-        q0_g = w_sw(1) * rs_abs + w_lw(1) * lw_n0 - h_g0_a - le_g0_a
-        q0_r = w_sw(2) * rs_abs + w_lw(2) * lw_n0 - h_r0_a - le_r0_a
-        q0_w = w_sw(3) * rs_abs + w_lw(3) * lw_n0 - h_w0_a
+        q0_g = sw_road + lw0_g - h_g0_a - le_g0_a
+        q0_r = sw_roof + lw0_r - h_r0_a - le_r0_a
+        q0_w = sw_wall + lw0_w - h_w0_a
 
         call solve_rc_2node_delta(t_rs_n, t_rd_n, tglend, q0_g, c_s_g, c_d_g, u_sd_g, u_dp_g, h_ext_g, &
                                   dx_rs_p, dummy1, dummy2, dummy3, s_fs_p)
@@ -712,17 +846,27 @@ contains
       h_surf      = h_road_air + h_roof_air + h_wall_air
       le_surf     = le_road_air + le_roof_air
 
-      t_eff_rad = street_f * t_road_fl + plan_f * (0.5_sp * t_roof_fl + 0.5_sp * t_wall_fl)
-      rl_lin    = emiss * SIGMA_SB * (t_eff_rad ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
-      rl_up     = 50.0_sp + 50.0_sp * softplus4((rl_lin - 50.0_sp) / 50.0_sp)
-      ts_urb    = (rl_up / (emiss * SIGMA_SB)) ** 0.25_sp
-      grdflx    = rs_abs + glw - rl_up - h_surf - le_surf
+      if (USE_2D_RADIOSITY) then
+        call lw_radiosity_2d(t_road_fl, t_roof_fl, t_wall_fl, t_win_n, glw, &
+                             epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                             street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                             raw_i(3*NZ_CANOPY + 2), w_lw, rl_up, lw_g, lw_r, lw_w)
+      else
+        t_eff_rad = street_f * t_road_fl + plan_f * (0.5_sp * t_roof_fl + 0.5_sp * t_wall_fl)
+        rl_lin    = emiss * SIGMA_SB * (t_eff_rad ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
+        rl_up     = 50.0_sp + 50.0_sp * softplus4((rl_lin - 50.0_sp) / 50.0_sp)
+        lw_net_t  = glw - rl_up
+        lw_g      = w_lw(1) * lw_net_t
+        lw_r      = w_lw(2) * lw_net_t
+        lw_w      = w_lw(3) * lw_net_t
+      end if
+      ts_urb = (rl_up / (emiss * SIGMA_SB)) ** 0.25_sp
+      grdflx = rs_abs + glw - rl_up - h_surf - le_surf
 
       ! Conserving Corrector: Exact D1 + D2 + D3 First-Law Conservation
-      lw_net_t   = glw - rl_up
-      q_ext_road = w_sw(1) * rs_abs + w_lw(1) * lw_net_t - h_road_air - le_road_air
-      q_ext_roof = w_sw(2) * rs_abs + w_lw(2) * lw_net_t - h_roof_air - le_roof_air
-      q_ext_wall = w_sw(3) * rs_abs + w_lw(3) * lw_net_t - h_wall_air
+      q_ext_road = sw_road + lw_g - h_road_air - le_road_air
+      q_ext_roof = sw_roof + lw_r - h_roof_air - le_roof_air
+      q_ext_wall = sw_wall + lw_w - h_wall_air
 
       call solve_rc_2node_delta(t_rs_n, t_rd_n, tglend, q_ext_road, c_s_g, c_d_g, u_sd_g, u_dp_g, 0.0_sp, &
                                 dx_rs, dx_rd, dummy1, dummy2, dummy3)
@@ -756,7 +900,11 @@ contains
           c_ac_dehum = m_dehum / cop
           c_ac_heat  = q_heat_rm / cop
           cm_ac      = c_ac_cool + c_ac_dehum + c_ac_heat
-          h_ac_out   = q_cool_rm + c_ac_cool
+          if (USE_AC_LATENT_EXHAUST) then
+            h_ac_out = q_cool_rm + c_ac_cool + c_ac_dehum
+          else
+            h_ac_out = q_cool_rm + c_ac_cool
+          end if
 
           do k = 1, NZ_CANOPY
             if (pb_c(k) > 0.0_sp) then
@@ -774,14 +922,21 @@ contains
           w_ac_sum = max(w_ac_sum, 1.0e-8_sp)
           do k = 1, NZ_CANOPY
             b_ac_arr(k) = ((w_ac(k) / w_ac_sum) * h_ac_out) / (vol_wt(k) * CP_U) * m_ac(k)
+            if (USE_AC_LATENT_EXHAUST) then
+              bq_ac_arr(k) = ((w_ac(k) / w_ac_sum) * m_dehum) / (vol_wt(k) * LATENT) * m_ac(k)
+            else
+              bq_ac_arr(k) = 0.0_sp
+            end if
           end do
         else
           dx_in = (DT_URB * (q_env0 + q_vt0 + q_sw_in + q_int_u - q_cool_rm + q_heat_rm)) / c_in_eff
           dq_in = (DT_URB * (m_v0 + m_int_u - m_dehum)) / ql_in_eff
+          bq_ac_arr = 0.0_sp
         end if
       else
         dx_in = raw_s(8)
         dq_in = raw_s(9)
+        bq_ac_arr = 0.0_sp
         if (USE_ANALYTICAL_HVAC) then
           cm_ac = 0.0_sp
           b_ac_arr = 0.0_sp
@@ -820,12 +975,12 @@ contains
         if (k == 1) then
           y_out(i, k) = (bt_w(k) + bt_r(k) + bt_g + bt_v + b_ac_arr(k) &
                         + m_tq(k) * (raw_i(k) * y_std(k) - mean_bt)) * m_tq(k)
-          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_g + bq_v &
+          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_g + bq_v + bq_ac_arr(k) &
                         + m_tq(k) * (raw_i(NZ_CANOPY + k) * y_std(NZ_CANOPY + k) - mean_bq)) * m_tq(k)
         else
           y_out(i, k) = (bt_w(k) + bt_r(k) + bt_v + b_ac_arr(k) &
                         + m_tq(k) * (raw_i(k) * y_std(k) - mean_bt)) * m_tq(k)
-          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_v &
+          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_v + bq_ac_arr(k) &
                         + m_tq(k) * (raw_i(NZ_CANOPY + k) * y_std(NZ_CANOPY + k) - mean_bq)) * m_tq(k)
         end if
         y_out(i, 2*NZ_CANOPY + k) = b_ac_arr(k)

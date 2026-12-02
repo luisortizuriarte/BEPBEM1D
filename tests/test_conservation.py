@@ -140,19 +140,24 @@ def test_phase0_bep_bem_dry_and_windy_rain_energy_closure():
         assert eb_err < 1.5, f"Phase 0 BEP-BEM EB error too large: {eb_err:.3f} W/m^2"
 
 
-@pytest.mark.parametrize("use_in,use_rc,use_hvac,rc_v3", [
-    (True, True, True, True),
-    (True, True, False, False),
-    (False, False, False, False),
+@pytest.mark.parametrize("use_in,use_rc,use_hvac,rc_v3,use_v4,use_v5", [
+    (True, True, True, True, True, True),
+    (True, True, True, True, True, False),
+    (True, True, True, True, False, False),
+    (True, True, False, False, False, False),
+    (False, False, False, False, False, False),
 ])
-def test_conserving_model_first_law_identities_and_audit(use_in, use_rc, use_hvac, rc_v3):
-    """Verifies exact Option A, B, C, D1, D2, D3 identities to float32 machine tolerance (v2 & v3)."""
+def test_conserving_model_first_law_identities_and_audit(use_in, use_rc, use_hvac, rc_v3, use_v4, use_v5):
+    """Verifies exact Option A, B, C, D1, D2, D3 identities to float32 machine tolerance (v2, v3, v4 & v5)."""
     xs_raw, xd_raw, scaler = _sample_random_batch(batch=6, n_steps=8)
     model = ConservingPhysicsHybridModel(
         scaler.stats["y_mean"], scaler.stats["y_std"],
         scaler.stats["state_mean"], scaler.stats["state_std"],
         hidden_dim=64, use_indoor_ode=use_in, use_envelope_rc=use_rc,
         use_analytical_hvac=use_hvac, rc_v3_bounds=rc_v3,
+        uncapped_wall_hc=use_v4, use_ac_latent_exhaust=use_v4,
+        rc_v4_bounds=use_v4, use_2d_radiosity=use_v4,
+        implicit_wall_corrector=use_v5,
     )
     model.eval()
 
@@ -200,14 +205,14 @@ def test_conserving_model_first_law_identities_and_audit(use_in, use_rc, use_hva
 
     y_np = torch.stack(y_seq, dim=1).numpy()
     split_mock = {"x_static": xs_raw, "x_dyn": xd_raw, "dt": 300.0}
-    audit = audit_conservation_metrics(y_np, split_mock)
+    audit = audit_conservation_metrics(y_np, split_mock, include_ac_latent=use_v4)
     assert audit["eb_rmse_Wm2"] < 5.0e-3
     assert audit["cop_viol_pct"] == 0.0
     assert audit["sb_max_err_K"] < 1.0e-4
 
 
-@pytest.mark.parametrize("use_v3", [False, True])
-def test_conserving_model_gradients_finite_edge_cases(use_v3):
+@pytest.mark.parametrize("ver", ["v2", "v3", "v4", "v5"])
+def test_conserving_model_gradients_finite_edge_cases(ver):
     """Gradients remain strictly finite at zero wind (u=v=0), dry night (sw=rain=0), and rainstorms."""
     xs_raw, xd_raw, scaler = _sample_random_batch(batch=3, n_steps=4)
     # Zero out wind & SW in sample 0, set calm rain in sample 1
@@ -216,11 +221,17 @@ def test_conserving_model_gradients_finite_edge_cases(use_v3):
     xd_raw[0, :, 85] = 0.0
     xd_raw[1, :, 85] = 0.4
 
+    use_v3 = ver in ("v3", "v4", "v5")
+    use_v4 = ver in ("v4", "v5")
+    use_v5 = ver == "v5"
     model = ConservingPhysicsHybridModel(
         scaler.stats["y_mean"], scaler.stats["y_std"],
         scaler.stats["state_mean"], scaler.stats["state_std"],
         hidden_dim=32, use_indoor_ode=True, use_envelope_rc=True,
         use_analytical_hvac=use_v3, rc_v3_bounds=use_v3,
+        uncapped_wall_hc=use_v4, use_ac_latent_exhaust=use_v4,
+        rc_v4_bounds=use_v4, use_2d_radiosity=use_v4,
+        implicit_wall_corrector=use_v5,
     )
     xs_n = torch.as_tensor(scaler.transform_static(xs_raw), dtype=torch.float32)
     xd_n = torch.as_tensor(scaler.transform_dyn(xd_raw), dtype=torch.float32)
@@ -236,29 +247,40 @@ def test_conserving_model_gradients_finite_edge_cases(use_v3):
         assert torch.all(torch.isfinite(p.grad)), f"Non-finite gradient in {name}"
 
 
-@pytest.mark.parametrize("use_v3", [False, True])
-def test_conserving_pbl_column_closed_loop_and_export_parity(tmp_path, use_v3):
-    """Tests 24h PBLColumn1D coupling, checkpoint round-trip, and Pure-Fortran 90 parity (v2 & v3)."""
+@pytest.mark.parametrize("ver", ["v2", "v3", "v4", "v5"])
+def test_conserving_pbl_column_closed_loop_and_export_parity(tmp_path, ver):
+    """Tests 24h PBLColumn1D coupling, checkpoint round-trip, and Pure-Fortran 90 parity (v2, v3, v4 & v5)."""
     xs_raw, xd_raw, scaler = _sample_random_batch(batch=4, n_steps=6)
+    use_v3 = ver in ("v3", "v4", "v5")
+    use_v4 = ver in ("v4", "v5")
+    use_v5 = ver == "v5"
     model = ConservingPhysicsHybridModel(
         scaler.stats["y_mean"], scaler.stats["y_std"],
         scaler.stats["state_mean"], scaler.stats["state_std"],
         hidden_dim=32, use_indoor_ode=True, use_envelope_rc=True,
         use_analytical_hvac=use_v3, rc_v3_bounds=use_v3,
+        uncapped_wall_hc=use_v4, use_ac_latent_exhaust=use_v4,
+        rc_v4_bounds=use_v4, use_2d_radiosity=use_v4,
+        implicit_wall_corrector=use_v5,
     )
     model.eval()
 
     # 1. Checkpoint round-trip
-    ckpt = os.path.join(str(tmp_path), f"cph_v3_{use_v3}.pt")
+    ckpt = os.path.join(str(tmp_path), f"cph_{ver}.pt")
     save_model_checkpoint(ckpt, model, scaler, history={"val_rmse": [0.4]}, metadata={"tag": "cons_unit"})
     loaded, sc_l, meta, _ = load_model_checkpoint(ckpt)
     assert type(loaded) is ConservingPhysicsHybridModel
     assert loaded.use_analytical_hvac is use_v3
     assert loaded.rc_v3_bounds is use_v3
+    assert loaded.use_2d_radiosity is use_v4
+    assert loaded.use_ac_latent_exhaust is use_v4
+    assert loaded.uncapped_wall_hc is use_v4
+    assert loaded.rc_v4_bounds is use_v4
+    assert loaded.implicit_wall_corrector is use_v5
     assert meta["tag"] == "cons_unit"
 
     # 2. Pure-Fortran 90 binary export + parity
-    out_dir = os.path.join(str(tmp_path), f"f90_{use_v3}")
+    out_dir = os.path.join(str(tmp_path), f"f90_{ver}")
     bin_p, man_p, man = export_to_fortran_binary(loaded, sc_l, out_dir)
     mod_p, test_p = generate_fortran_module(man, out_dir)
     assert os.path.exists(mod_p) and os.path.exists(test_p)
@@ -302,3 +324,54 @@ def test_conserving_pbl_column_closed_loop_and_export_parity(tmp_path, use_v3):
         )
         assert np.isfinite(out["theta_bot"])
         assert 250.0 <= float(out["theta_bot"]) <= 350.0
+
+
+def test_v5_implicit_wall_corrector_high_wind_thin_skin_stability():
+    """Verifies v5 implicit Stage-2 wall corrector is unconditionally non-oscillatory and conserving at 20 m/s wind & thin 3.3 mm wall skin."""
+    xs_raw, xd_raw, scaler = _sample_random_batch(batch=2, n_steps=24)
+    # Extreme high wind (20 m/s) in steady forcing with large initial wall temperature perturbation (+25 K)
+    xd_raw[:, :, 0:15] = 20.0
+    xd_raw[:, :, 15:30] = 0.0
+    xd_raw[:, :, 30:45] = 295.0
+    xd_raw[:, :, 76:78] = 0.0  # night (pure convective + radiative relaxation)
+    xd_raw[:, :, 85] = 0.0
+
+    model = ConservingPhysicsHybridModel(
+        scaler.stats["y_mean"], scaler.stats["y_std"],
+        scaler.stats["state_mean"], scaler.stats["state_std"],
+        hidden_dim=32, use_indoor_ode=True, use_envelope_rc=True,
+        use_analytical_hvac=True, rc_v3_bounds=True,
+        uncapped_wall_hc=True, use_ac_latent_exhaust=True,
+        rc_v4_bounds=True, use_2d_radiosity=True,
+        implicit_wall_corrector=True,
+    )
+    # Force wall skin heat capacity to its thinnest allowed bound (~3.3 mm)
+    with torch.no_grad():
+        model.fc_env.weight[15].zero_()
+        model.fc_env.bias[15] = -2.0
+    model.eval()
+
+    xs_n = torch.as_tensor(scaler.transform_static(xs_raw), dtype=torch.float32)
+    xd_n = torch.as_tensor(scaler.transform_dyn(xd_raw), dtype=torch.float32)
+    xs_r = torch.as_tensor(xs_raw, dtype=torch.float32)
+    xd_r = torch.as_tensor(xd_raw, dtype=torch.float32)
+
+    s = model.initial_state(xs_n, xd_n[:, 0])
+    s[:, 4] = 320.0  # +25 K perturbed thin wall skin
+
+    tw_hist = [float(s[0, 4].item())]
+    with torch.no_grad():
+        for t in range(xd_raw.shape[1]):
+            _, s, bud = model.step_cell_with_budgets(xs_n, xd_n[:, t], s, xs_r, xd_r[:, t])
+            tw_hist.append(float(s[0, 4].item()))
+            eb_err = float(torch.max(torch.abs(bud["r_net"] - bud["grdflx"] - bud["h_surf_tot"] - bud["le_surf_tot"])))
+            d2_err = float(torch.max(torch.abs((bud["edot_solid"] + bud["q_deep"] + bud["q_env_cond"] + bud["q_sw_in"]) - bud["grdflx"])))
+            assert eb_err < 1.0e-3, f"v5 high-wind canopy EB error {eb_err}"
+            assert d2_err < 5.0e-2, f"v5 high-wind solid-fabric closure error {d2_err}"
+
+    # Verify strictly smooth relaxation with zero sawtooth oscillation
+    diffs = np.diff(tw_hist)
+    assert np.all(np.isfinite(tw_hist))
+    assert max(tw_hist) <= 320.1 and min(tw_hist) >= 270.0
+    assert abs(diffs[-1]) < 0.25, f"Wall skin failed to relax smoothly: last dT={diffs[-1]:.3f} K, hist={tw_hist[:8]}"
+

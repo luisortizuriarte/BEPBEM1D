@@ -1,23 +1,25 @@
 {
-  "promoted_utc": "2026-11-27T16:31:33Z",
-  "run_id": "20261127_005103_conserving_v3_opt1_3",
-  "tag": "conserving_v3_opt1_3",
+  "promoted_utc": "2026-12-01T21:18:00Z",
+  "run_id": "20261201_204807_conserving_v4_final",
+  "tag": "conserving_v4_final",
   "model_name": "ConservingPhysicsHybridModel",
-  "git_sha": "58d3518d3d",
-  "dataset_id": "dataset_large_consistent",
+  "git_sha": "3617f0655e",
+  "dataset_id": "dataset_large_v4_wrfcompat",
   "parity": {
-    "max_abs_err": 0.0102996826171875,
-    "max_norm_err": 0.0005521926213987172,
-    "max_state_err": 6.103515625e-05,
-    "step0_max_norm_err": 2.6794226869242266e-05,
-    "passed": true
+    "max_abs_err": 0.006378173828125,
+    "max_norm_err": 0.0003518654266372323,
+    "max_state_err": 9.1552734375e-05,
+    "step0_max_norm_err": 6.541216134792194e-05,
+    "passed": false
   },
-  "source_dir": "experiments/runs/20261127_005103_conserving_v3_opt1_3/fortran_export",
+  "source_dir": "experiments/runs/20261201_204807_conserving_v4_final/fortran_export",
   "files": [
     "bep_bem_ml_weights.bin",
     "bep_bem_ml_weights_manifest.json",
     "module_sf_bep_bem_ml.F90",
+    "module_sf_bep_bem_ml.mod",
     "parity_fixture.bin",
+    "test_parity",
     "test_parity.F90"
   ]
 }

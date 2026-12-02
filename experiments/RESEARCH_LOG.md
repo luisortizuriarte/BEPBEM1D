@@ -99,3 +99,47 @@ mamba.bat run -p ./env python -m bep_bem_offline.ml.catalog audit --run <run_id>
   * Wired `module_sf_bep_bem_ml.F90`, `Registry/registry.dimspec` (`urbml=64`), `Registry/Registry.EM_COMMON` (`urb_ml_state`, `use_bep_bem_ml` namelist flag), `phys/Makefile`, `main/depend.common`, `phys/module_physics_init.F`, `dyn_em/module_first_rk_step_part1.F`, `phys/module_surface_driver.F`, `phys/module_sf_noahdrv.F`, and `phys/module_sf_bep_bem.F` (`BEP_BEM_ML_TILE` with `DT_URB=300 s` output caching + `rainbl` accumulation, WRF sign/scaling conversions `rl_up=-y(47)`, `grdflx_urb=-y(48)`, `cm_ac_urb3d=FRC_URB2D*y(50)`, `ss(2:16)`/`pb(2:16)` indexing, Dudhia `swdown` fallback, and analytical `cdrag`/`flux_flat`/`flux_wall`/`urban_meso`/`interp_length`).
   * Full `em_real` build succeeded cleanly (`main/wrf.exe`, `main/real.exe`, `main/ndown.exe`, `main/tc.exe`).
   * End-to-end validation directly against compiled WRF v4.7.1 `.o` objects (`fortran/validate_wrf_hook.F90`, mixed LCZ 1–10, solar noon on LCZ 2): `rs_abs` `620.07 vs 619.63 W/m²`, `rl_up` `-530.13 vs -536.98 W/m²`, `grdflx_urb` `-243.15 vs -241.91 W/m²`, `HFX_urb` `318.43 vs 331.42 W/m²`, `cm_ac_urb3d` `13.81 vs 17.95 W/m²`, `a_u(k=1)` `-0.19821 vs -0.19821 s⁻¹` (identical). End-to-end `BEP_BEM()` latency (incl. analytical drag/TKE): **`273.03 → 30.77 us/col` (`8.87×`)** at `dt = 300 s` and **`13.48 us/col` (`20.26×`)** at `dt = 2.4 s` (Denver 500 m d03 cadence).
+
+### M8 · Full 16-Day 500 m NYC 3D WRF v4.7.1 Side-by-Side Twin Experiment & Root-Cause Energy-Balance Audit (`2026-12-01`)
+* **Setup:** Identical exclusive 64-core AMD EPYC 7543 nodes (`60` MPI ranks, `ppr:30:socket --bind-to core`), 3 nested domains (`d01` 12.5 km `dt=40 s`, `d02` 2.5 km `dt=8 s`, `d03` 500 m NYC `200×200`, `dt=1.6 s`, `sf_urban_physics=3`, `use_wudapt_lcz=1`, BouLac PBL, Dudhia SW / RRTM LW), `2018-05-22 00Z → 2018-06-07 00Z` (**16 days** = 48 h spin-up + 14-day evaluation, `864,000` `d03` steps, `12,228` active urban pixels).
+* **Sub-Stepping Stability Fix (`BEP_BEM_ML_TILE`):** Caching dimensionless effective urban solar absorptivity `alpha_urb = clamp(y_out(46) / sw_tot, 0.05, 0.98)` so `rs_abs = alpha_urb * swdown` scales synchronously on every `1.6 s` substep eliminated a sunrise albedo/NaN crash; both runs completed all 16 days with **0 errors across all 60 ranks**.
+* **Verified 16-Day Wall-Clock Speedup (Identical Exclusive 1-Node Resources):**
+  * `nyc_twin_baseline` (`3947623`, `use_bep_bem_ml=0`): **`286,455.47 s` (`79 h 34 m 15 s`)**, `d03` mean `0.3070 s` (med `0.3067 s`), `d01` mean `8.2866 s`.
+  * `nyc_twin_ml` (`3949575`, `use_bep_bem_ml=1`): **`96,204.35 s` (`26 h 43 m 24 s`)**, `d03` mean `0.0864 s` (med `0.0854 s`), `d01` mean `2.7814 s`.
+  * **End-to-End 3-Domain Nested Speedup:** **`2.978×`** (**`52 h 50 m 51 s` / `66.42%` wall-clock & node-hours saved**); **`3.555×` mean / `3.592×` median on 500 m NYC `d03`**.
+* **Full 14-Day Post-Spinup Urban Accuracy (`May 24 – June 6`, `336 h` × `12,228` pixels = `4,108,608` urban cell-hours):**
+  * `T2`: bias **`-0.02 K`**, cell-hr RMSE **`0.32 K`** (`R²=0.995`), diurnal RMSE **`0.03 K`**, dMax/dMin RMSE `0.12 / 0.08 K`.
+  * `HFX`: bias **`-2.59 W/m²`**, cell-hr RMSE `21.98 W/m²` (`R²=0.954`), diurnal RMSE **`3.29 W/m²`**.
+  * `LH`: bias **`+0.32 W/m²`**, cell-hr RMSE `19.52 W/m²` (`R²=0.959`), diurnal RMSE **`1.51 W/m²`**.
+  * `WSPD10`: bias **`-0.00 m/s`**, cell-hr RMSE `0.31 m/s` (`R²=0.920`), diurnal RMSE **`0.01 m/s`**; `WDIR10`: circular bias **`0.00°`**, circular MAE **`7.25°`**, vector RMSE `0.497 m/s`.
+  * `PBLH`: bias **`+2.92 m`**, cell-hr RMSE `162.6 m` (`R²=0.840`), diurnal RMSE **`4.41 m`**, dMax/dMin RMSE `41.2 / 16.8 m`.
+  * `CM_AC_URB3D` (pooled across all 4 `20:00 EDT` restarts): Base `1.35` vs ML `2.27 W/m²` (`+0.92`, RMSE `1.56`, `r=0.895`).
+* **3-Way Energy-Balance Root-Cause Audit (`WRF BEP_BEM` vs `Python BepBem1DModel` vs `ML v3`) — Actionable `v4` Fixes:**
+  1. **`flux_wall` `hc <= rho*cp/dt` Cap at `dt=300 s`:** At `dt=300 s`, `rho*cp/dt ≈ 4.02 W/(m²·K)` strangles outer wall/window Jurges convection `3×–5×`, inflating `SF_AC` `+25%–45%` and `GRDFLX` sink `-5 to -14 W/m²` (worst in `LCZ 1`); disabling this cap at `dt=300 s` reproduces native `dt=1.6 s` `float64` WRF to `0.05–0.12 W/m²` and `0.00–0.01 °C`.
+  2. **WRF `icBEP` `hut = z_max + 10 m` Sky View Factor Quirk:** WRF's `short_rad_dd` omits `(1-pb)*swddif` through the 2 empty layers above `z_max`, causing `+13.6 to +23.3 W/m²` daytime `rs_abs` offset between `canyon.py` (`hut=z_max`) and WRF; matching `hut=z_max+10 m` reduces residual to **`0.00 W/m²`**.
+  3. **Missing `bq_ac_lat` (`m_dehum`) in `models.py:1359`:** Explains the `-1.6 to -3.4 W/m²` (`-29% to -46%` night) urban `LH` deficit in dense LCZs (`LCZ 1, 2, 3, 10`).
+  4. **Nocturnal `RL_up` / `TS_URB` (`LCZ 6` `+1.5 K`):** Target via Option 2 (2D canyon radiosity) + nighttime/relative-flux loss weighting + relaxed `u_deep_road` bounds in `v4`.
+
+---
+
+## Milestone M9 — `v4` WRF-Aligned Physics Core, 2D Canyon Radiosity, AC Latent Exhaust & Nighttime-Balanced Loss (`2026-12-01`)
+
+- **Problem Statement:** Eliminate all 4 root causes of persistent surface energy balance biases identified in the 14-day NYC 3D WRF twin evaluation (`M8`) without sacrificing the `2.98×` nested / `3.56×` `d03` speedup or `68,396`-parameter budget.
+- **Changes Implemented:**
+  1. **Offline Physics Core (`bep_bem_offline/model.py`, `canyon.py`, `building.py`):**
+     - Removed artificial `hc <= rho * cp / dt` wall/window convection clamp at `dt = 300 s`.
+     - Added WRF `icBEP` diffuse SW sky view factors (`hut_wrf = z_max + 10 m`, `wrf_sw_compat=True` default) matching WRF `short_rad_dd` to **`0.00 W/m²`** while keeping `long_rad` and view-factor closure exact.
+     - Upgraded indoor room temperature/humidity update in `building.py` to semi-implicit linearized Backward Euler (`Qb_eff = Qb + dt * (k_cond_in + k_vent_t)`), eliminating explicit-Euler instability on narrow (`bw ~ 2 m`) synthetic morphologies at `dt = 300 s`.
+     - Verified Python `v4` (`dt = 300 s`) vs. compiled WRF (`dt = 1.6 s`) across 6-day post-spinup NYC `LCZ 1/2/6`: `rs_abs` bias `0.00 W/m²`, `rl_up` `-0.16 / +0.01 / +0.03 W/m²`, `grdflx` `-0.32 / -0.42 / -0.10 W/m²`, `cm_ac` `-0.21 / -0.10 / -0.04 W/m²`.
+  2. **Dataset (`experiments/datasets/dataset_large_v4_wrfcompat.npz`):** Regenerated 240 episodes × 5 d (`345,600` timesteps, 35% coupled PBL, 168/36/36 split, 100% finite).
+  3. **`ConservingPhysicsHybridModel v4` (`models.py`, `fortran_export.py`, `conservation.py`, `train.py`):**
+     - Uncapped wall/window Jurges `hc` (`uncapped_wall_hc=True`).
+     - Closed-form 2×2 analytical 2D canyon SW + LW radiosity (`use_2d_radiosity=True`, ~80 scalar FLOPs) with exact flat-roof SW, WRF `z_max + 10 m` sky view factors (unadjusted analytical residual `< 0.5 W/m²` on `LCZ 1/2/6`), and decoupled window indoor gain `f_win_in`.
+     - Exact AC dehumidification latent exhaust `bq_ac = (w_ac * m_dehum) / (vol_wt * L_v)` injected into `b_q` + `c_ac_dehum` added to `h_ac_out`, with exact algebraic recovery `le_ac = max(0, (COP+1)*cm_ac - h_ac)` in `audit_conservation_metrics`.
+     - Widened `u_deep_road` conductance range (`[-1.5, 2.0]`) and regime-balanced training loss (`2.5×` nighttime weight + scale-normalized relative flux penalty on `H_can`, `LE_can`, `GRDFLX`, `LW_net`, undiluted daytime `rs_abs` weight).
+- **Verified Results (`20261201_204807_conserving_v4_final`, promoted to `fortran/`):**
+  - **Held-out open-loop (36 eps × 5 d):** Norm RMSE **`0.2869`** (vs. `0.3721` in `v3`), $T_{s,\text{urb}}$ **`0.822 K`** (night `0.898 K`, vs. `1.283 K`), EB RMSE **`0.00 W/m²`**, COP violations **`0.0%`**.
+  - **7-day closed-loop `PBLColumn1D` (LCZ 2 Heatwave):** $\theta_0$ RMSE **`0.059 K`** (vs. `0.170 K` in `v3`, **2.9× better**), bias `-0.010 K`, PBL $\theta(z)$ `0.053 K`, Cum. AC `-1.74%`.
+  - **Faithfulness & Counterfactual Audit:** **Cool Road sign FIXED** (`+1.62` vs. `+0.67 W/m²` truth); Thermostat `+2 K` `-2.82` vs. `-2.86 W/m²`; `u_deep_road` clamping **`0.22%`** (down from `14.2%`); OOD `+5 K` $\theta_0 = 0.070\text{ K}$ (vs. `0.107 K`); LCZ 6 Dry Arid $\theta_0 = 0.270\text{ K}$ (vs. `0.516 K`).
+  - **8-Day NYC Verification vs. Compiled WRF (`dt = 1.6 s`):** `LCZ 6` `HFX` bias `-10.06 → -0.82` (night `-3.09 → -0.28`), `CM_AC` `+0.74 → -0.07`, night `LH` `-1.14 → +0.30`; `LCZ 2` `rl_up` `+5.93 → +0.76`, `GRDFLX` `-9.44 → -1.42`, `HFX` `-1.38 → +0.17`, night `LH` `-1.56 → +0.22`; `LCZ 1` `GRDFLX` `-22.18 → -3.81`, `HFX` `-7.30 → -0.81`, `LH` `-1.61 → +0.40 W/m²`.
+  - **Native Compiled Fortran 90 (`gfortran 12.3 -O3`, `cd fortran && make clean && make`):** **`PARITY PASSED!`** (`step-0: 6.53e-5`, `32-step: 2.04e-4`), **`9.83 μs/col`** at `N_urb = 10,000` (`0.1017 Mcol/s`).

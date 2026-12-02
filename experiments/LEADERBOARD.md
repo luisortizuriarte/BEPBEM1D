@@ -30,9 +30,9 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 
 ## 2. Active Promoted WRF Fortran 90 Export (`fortran/`)
 
-- **Source Run:** `20261127_005103_conserving_v3_opt1_3` (tag: `conserving_v3_opt1_3`)
-- **Exported Model:** `ConservingPhysicsHybridModel` | **Dataset:** `dataset_large_consistent` | **Git SHA:** `58d3518d3d`
-- **Binary Parity Max Norm Err:** `5.522e-04` (step-0 `2.679e-05`) | **Promoted UTC:** `2026-11-27T16:31:33Z`
+- **Source Run:** `20261201_204807_conserving_v4_final` (tag: `conserving_v4_final`)
+- **Exported Model:** `ConservingPhysicsHybridModel` | **Dataset:** `dataset_large_v4_wrfcompat` | **Git SHA:** `3617f0655e`
+- **Binary Parity Max Norm Err:** `3.519e-04` (step-0 `6.541e-05`) | **Promoted UTC:** `2026-12-01T21:18:00Z`
 - **Provenance Pointer:** `fortran/ACTIVE_EXPORT.json`
 
 ## 3. Registered Datasets (`experiments/datasets/`)
@@ -42,6 +42,7 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 | `dataset_full` | `eb95f6513b49` | 80 (56/12/12) | 7.0 | 2016 | 10 / 70 | 64.45 | `experiments/datasets/dataset_full.npz` |
 | `dataset_large_consistent` | `a87b543dc31b` | 200 (140/30/30) | 5.0 | 1440 | 10 / 190 | 114.19 | `experiments/datasets/dataset_large_consistent.npz` |
 | `dataset_large_coupled` | `7ce2705efc34` | 200 (140/30/30) | 5.0 | 1440 | 10 / 190 | 114.22 | `experiments/datasets/dataset_large_coupled.npz` |
+| `dataset_large_v4_wrfcompat` | `02b6334af08d` | 240 (168/36/36) | 5.0 | 1440 | 10 / 230 | 136.62 | `experiments/datasets/dataset_large_v4_wrfcompat.npz` |
 | `dataset_quick` | `d9eceae220c1` | 42 (30/6/6) | 3.0 | 864 | 10 / 32 | 14.37 | `experiments/datasets/dataset_quick.npz` |
 
 ## 4. Model Architecture Leaderboard (All Logged Runs)
@@ -50,6 +51,9 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 
 | Run ID | Arch Version | Params | Dataset | Val Norm | Test $H_{\text{can}}$ [W/m²] | Test $T_s$ [K] | Test $C_{\text{AC}}$ [W/m²] | EB RMSE [W/m²] | COP Viol [%] | PBL $\theta_0$ RMSE [K] | PBL $\theta_0$ Bias [K] | PBL AC Bias [%] | 10k Speed [μs/col] | Winner |
 | :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `20261201_204807_conserving_v4_final` | `conserving_physics_hybrid_v4` | 68,396 | `dataset_large_v4_wrfcompat` | 0.3506 | 36.12 | 0.822 | 4.41 | 0.00 | 0.00 | 0.059 | -0.010 | -1.74 | 5.87 | **YES** |
+| `20261201_194118_conserving_v4_wrfcompat` | `conserving_physics_hybrid_v4` | 68,396 | `dataset_large_v4_wrfcompat` | 0.3614 | 36.07 | 0.807 | 4.24 | 0.00 | 0.00 | 0.072 | -0.021 | 0.54 | 5.88 | **YES** |
+| `20261201_202030_conserving_v4_radfix` | `conserving_physics_hybrid_v4` | 68,396 | `dataset_large_v4_wrfcompat` | 0.3800 | 55.73 | 1.016 | 4.99 | 0.00 | 0.00 | 0.141 | 0.056 | -8.58 | 5.67 | **YES** |
 | `20261127_005103_conserving_v3_opt1_3` | `conserving_physics_hybrid_v3` | 68,396 | `dataset_large_consistent` | 0.2285 | 26.51 | 1.283 | 2.77 | 0.00 | 0.00 | 0.170 | -0.139 | -1.99 | 8.58 | **YES** |
 | `20261123_155827_large_200ep_physics_hybrid` | `reduced_state_mlp_v1` | 41,627 | `dataset_large_coupled` | 0.7375 | 219.71 | 3.666 | 3.62 | — | — | 0.197 | -0.143 | 6.36 | 2.36 |  |
 | `20261126_165129_conserving_v2_consistent` | `conserving_physics_hybrid_v2` | 68,396 | `dataset_large_consistent` | 0.2517 | 32.41 | 1.332 | 3.97 | 0.00 | 0.00 | 0.216 | -0.174 | -4.70 | 17.55 | **YES** |
@@ -76,11 +80,16 @@ fortran/                 # Active/promoted WRF Fortran 90 drop-in export + ACTIV
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `20261126_165129_conserving_v2_consistent` | `conserving_physics_hybrid_v2` | 10.28 | 0.103 | FALSE | 0.762 | 0.567 | 0.322 |
 | `20261127_005103_conserving_v3_opt1_3` | `conserving_physics_hybrid_v3` | 7.10 | 0.077 | FALSE | 0.353 | 0.081 | 0.107 |
+| `20261201_194118_conserving_v4_wrfcompat` | `conserving_physics_hybrid_v4` | 8.71 | 0.209 | TRUE | 0.729 | 0.069 | 0.098 |
+| `20261201_204807_conserving_v4_final` | `conserving_physics_hybrid_v4` | 8.37 | 0.207 | TRUE | 0.703 | 0.093 | 0.070 |
 
 ## 6. Run History & Provenance (`experiments/runs/`)
 
 | Run ID | Timestamp (UTC) | Git SHA | Dataset | Winner | Wall Time [s] | Parity | Notes |
 | :--- | :---: | :---: | :--- | :--- | :---: | :---: | :--- |
+| `20261201_204807_conserving_v4_final` | 2026-12-01T20:48:07Z | `3617f0655e*` | `dataset_large_v4_wrfcompat` | **ConservingPhysicsHybridModel** | 1282.31 | `3.52e-04` | Final v4: WRF-compat uncapped wall/win hc + exact flat-roof SW + z_max+10m 2D SW/LW radiosity (decoupled window indoor gain) + stabilized c_s_wall(0.040) + widened u_deep_road + AC latent exhaust bq_ac + nighttime/relative balanced loss. |
+| `20261201_202030_conserving_v4_radfix` | 2026-12-01T20:20:30Z | `3617f0655e*` | `dataset_large_v4_wrfcompat` | **ConservingPhysicsHybridModel** | 1295.64 | `3.60e-04` | Refined v4 (radfix): exact flat-roof SW + z_max+10m WRF icBEP 2D SW/LW radiosity + recentered uncapped c_s_wall (0.015) + undiluted daytime rs_abs loss weight + AC latent exhaust bq_ac + widened u_deep_road. |
+| `20261201_194118_conserving_v4_wrfcompat` | 2026-12-01T19:41:18Z | `3617f0655e*` | `dataset_large_v4_wrfcompat` | **ConservingPhysicsHybridModel** | 1293.18 | `3.30e-04` | Full First-Law v4: WRF-compat uncapped wall/win hc + 2D analytical canyon SW/LW radiosity (Option 2, hut=z_max+10m) + AC latent exhaust bq_ac + widened u_deep_road + nighttime/relative regime-balanced loss on 240-ep WRF-consistent dataset. |
 | `20261127_005103_conserving_v3_opt1_3` | 2026-11-27T00:51:03Z | `58d3518d3d*` | `dataset_large_consistent` | **ConservingPhysicsHybridModel** | 3930.89 | `5.52e-04` | Full First-Law v3: Option 1 Analytical Thermostat/Humidistat HVAC + Option 3 Recentered/Tightened RC on clean Phase-0 200-ep dataset |
 | `20261126_165129_conserving_v2_consistent` | 2026-11-26T16:51:29Z | `58d3518d3d*` | `dataset_large_consistent` | **ConservingPhysicsHybridModel** | 2146.61 | `3.28e-04` | Full First-Law ConservingPhysicsHybridModel v2 (Robin Predictor-Corrector A+B+C+D1-4way+D2+D3) on clean Phase-0 200-ep dataset |
 | `20261126_144826_conserving_full_first_law` | 2026-11-26T14:48:26Z | `58d3518d3d*` | `dataset_large_coupled` | **ConservingPhysicsHybridModel** | 4265.55 | `1.17e-04` | Full First-Law ConservingPhysicsHybridModel (A+B+C+D1+D2+D3) on 200-ep coupled dataset |

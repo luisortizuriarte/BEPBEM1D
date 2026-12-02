@@ -30,7 +30,8 @@ instantaneous_mlp_v1    (memoryless residual MLP)
 | `physics_hybrid_v1` | **archived** | `reduced_state_mlp_v1` | 65,558 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass | `20261123_155827_large_200ep_physics_hybrid` (213.31 W/m² / 0.340 K / — W/m²) |
 | `conserving_physics_hybrid_v1` | **superseded** | `physics_hybrid_v1` | 68,138 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity | `20261126_144826_conserving_full_first_law` (161.21 W/m² / 0.959 K / 0.00 W/m²) |
 | `conserving_physics_hybrid_v2` | **superseded** | `conserving_physics_hybrid_v1` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity | `20261126_165129_conserving_v2_consistent` (32.41 W/m² / 0.216 K / 0.00 W/m²) |
-| `conserving_physics_hybrid_v3` | **active_wrf** | `conserving_physics_hybrid_v2` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity, thermostat_deadband_zero_leakage | `20261127_005103_conserving_v3_opt1_3` (26.51 W/m² / 0.170 K / 0.00 W/m²) |
+| `conserving_physics_hybrid_v3` | **superseded** | `conserving_physics_hybrid_v2` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity, thermostat_deadband_zero_leakage | `20261127_005103_conserving_v3_opt1_3` (26.51 W/m² / 0.170 K / 0.00 W/m²) |
+| `conserving_physics_hybrid_v4` | **active_wrf** | `conserving_physics_hybrid_v3` | 68,396 | 11 | Yes | canopy_masks, sw_bounds, stefan_boltzmann, water_film_mass, canopy_eb_closure, zero_col_integral_res, hvac_first_law_cop, indoor_vent_reciprocity, thermostat_deadband_zero_leakage, ac_latent_moisture_closure, canyon_2d_radiosity_conservation | `20261201_204807_conserving_v4_final` (36.12 W/m² / 0.059 K / 0.00 W/m²) |
 
 ## 3. Per-Architecture Design Notes & Audited Gaps
 
@@ -74,7 +75,12 @@ instantaneous_mlp_v1    (memoryless residual MLP)
 - **Summary:** Superseded by v3 (Phase-0 dataset): 32.4 W/m2 H_can, 0.216 K LCZ2 PBL, 1.63e-5 W/m2 EB, 0% COP viol.
 - **Known Gaps / Audit Findings:** Cool-road multiple canyon reflection missing (wrong AC sign +0.92 vs -1.94 W/m2); LCZ 1 high-rise AC underprediction (-30.9%) & winter heating (-50.3%); OOD +5K AC scales sub-linearly (+2.75 vs +4.97 W/m2); c_s_wall clamps 13.5%
 
-### `conserving_physics_hybrid_v3` (`ConservingPhysicsHybridModel` · `active_wrf`)
+### `conserving_physics_hybrid_v3` (`ConservingPhysicsHybridModel` · `superseded`)
 - **Solver / Structure:** v2 + Analytical Thermostat/Humidistat BEM HVAC Law (Option 1) + Recentered/Tightened RC Multipliers (Option 3)
-- **Summary:** Active promoted WRF model: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 0.081 K winter PBL, 0.107 K OOD +5K (+5.02 vs +4.97 W/m2 AC), 8.58 us/col (459x vs Python).
-- **Known Gaps / Audit Findings:** Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2); LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%
+- **Summary:** Superseded by v4: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 2.98x nested / 3.56x d03 16-day NYC 3D WRF speedup.
+- **Known Gaps / Audit Findings:** Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2); LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%; Trained with dt=300s hc cap & hut=z_max diffuse SW; omitted AC latent exhaust in b_q
+
+### `conserving_physics_hybrid_v4` (`ConservingPhysicsHybridModel` · `active_wrf`)
+- **Solver / Structure:** v3 + WRF-Compatible Uncapped Wall/Window Jurges hc + Closed-Form 2D Canyon SW/LW Radiosity (Option 2, exact roof SW + WRF icBEP z_max+10m) + AC Latent Exhaust bq_ac + Widened u_deep_road + Nighttime/Relative Flux Regime-Balanced Loss
+- **Summary:** Active promoted WRF model: 0.2869 Norm RMSE, 0.822 K T_s, 0.059 K LCZ2 PBL, 0.070 K OOD +5K, 0.270 K LCZ6 Dry Arid, Cool-Road sign FIXED (+1.62 vs +0.67 W/m2), 0.22% u_deep_road clamp, 0.00 W/m2 EB, 0.0% COP viol, 9.83 us/col compiled gfortran -O3.
+- **Known Gaps / Audit Findings:** LCZ 1 extreme heatwave PBL (-0.69 K) & c_s_wall lower-bound clamping (36.7%) under uncapped hc_wall; Rooftop PV panels and vegetated green roofs not yet implemented

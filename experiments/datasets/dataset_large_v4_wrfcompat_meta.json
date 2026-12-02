@@ -1,0 +1,47 @@
+{
+  "dataset_id": "dataset_large_v4_wrfcompat",
+  "sha256_12": "02b6334af08d",
+  "path": "experiments/datasets/dataset_large_v4_wrfcompat.npz",
+  "size_mb": 136.62,
+  "n_episodes": 240,
+  "n_steps": 1440,
+  "n_days": 5.0,
+  "total_timesteps": 345600,
+  "dt_s": 300.0,
+  "nz_canopy": 15,
+  "dims": {
+    "d_static": 61,
+    "d_dyn": 86,
+    "d_out": 52
+  },
+  "splits": {
+    "train": 168,
+    "val": 36,
+    "test": 36
+  },
+  "n_continuous_morph": 230,
+  "n_pure_lcz": 10,
+  "regime_counts": {
+    "temperate": 20,
+    "summer_heatwave": 44,
+    "winter_cold_snap": 44,
+    "windy_frontal": 42,
+    "rainy_storm": 42,
+    "dry_arid": 24,
+    "humid_monsoon": 24
+  },
+  "lcz_counts": {
+    "LCZ_1": 24,
+    "LCZ_10": 24,
+    "LCZ_2": 24,
+    "LCZ_3": 24,
+    "LCZ_4": 24,
+    "LCZ_5": 24,
+    "LCZ_6": 24,
+    "LCZ_7": 24,
+    "LCZ_8": 24,
+    "LCZ_9": 24
+  },
+  "registered_utc": "2026-12-01T20:48:07Z",
+  "notes": ""
+}

@@ -258,9 +258,20 @@ class Building:
             hslev = hseqocc + self.hsvent[ilev] + hscond
             hllev = hleqocc + self.hlvent[ilev]
 
-            # --- 7. HVAC Regulation (Signed Rate-Capped Thermostat & Humidistat) ---
+            # --- 7. HVAC Regulation (Semi-Implicit Linearized Backward Euler + Rate-Capped Thermostat) ---
+            # Linearizing indoor convective + ventilation damping (Qb_eff = Qb + dt * k_in) guarantees
+            # unconditional stability at dt = 300 s even for narrow buildings (bw ~ 2-5 m) without
+            # altering steady-state or fine-dt (1.6 s WRF) indoor thermodynamics.
             Qb = cp_indoor * rho_indoor * vol_room
             Ql = latent * rho_indoor * vol_room
+            k_cond_in = (
+                float(np.sum(self.surwal[0:4])) * ((1.0 - pwin) * self.hc_wall_in + pwin * self.hc_win_in)
+                + (self.surwal[4] + self.surwal[5]) * self.hc_wall_in
+            )
+            k_vent_t = (1.0 - self.params["BETA"]) * cp_indoor * rho_indoor * (vol_room / 3600.0)
+            k_vent_q = (1.0 - self.params["BETA"]) * latent * rho_indoor * (vol_room / 3600.0)
+            Qb_eff = Qb + dt * (k_cond_in + k_vent_t)
+            Ql_eff = Ql + dt * k_vent_q
             temp_rat = 0.001   # max active heating/cooling ramp rate [K/s]
             hum_rat = 1.0e-06  # max active drying/moistening ramp rate [kg/(kg.s)]
 
@@ -269,36 +280,36 @@ class Building:
 
             if hvac_on:
                 # Thermostat regulation
-                t_hyp = self.t_indoor[ilev] + (dt / Qb) * hslev
+                t_hyp = self.t_indoor[ilev] + (dt / Qb_eff) * hslev
                 t_hi = self.params["TARGTEMP"] + self.params["GAPTEMP"]
                 t_lo = self.params["TARGTEMP"] - self.params["GAPTEMP"]
 
                 if t_hyp > t_hi:
                     # Cooling needed to keep temperature <= t_hi
-                    hsneed = hslev - (Qb / dt) * (t_hi - self.t_indoor[ilev])
+                    hsneed = hslev - (Qb_eff / dt) * (t_hi - self.t_indoor[ilev])
                     # Only cap downward ramp rate when actively cooling from above t_hi
                     if self.t_indoor[ilev] > t_hi and (self.t_indoor[ilev] - t_hi) / dt > temp_rat:
-                        hsneed = hslev + temp_rat * Qb
+                        hsneed = hslev + temp_rat * Qb_eff
                 elif t_hyp < t_lo:
                     # Heating needed to keep temperature >= t_lo
-                    hsneed = hslev - (Qb / dt) * (t_lo - self.t_indoor[ilev])
+                    hsneed = hslev - (Qb_eff / dt) * (t_lo - self.t_indoor[ilev])
                     # Only cap upward ramp rate when actively heating from below t_lo
                     if self.t_indoor[ilev] < t_lo and (t_lo - self.t_indoor[ilev]) / dt > temp_rat:
-                        hsneed = hslev - temp_rat * Qb
+                        hsneed = hslev - temp_rat * Qb_eff
 
                 # Humidistat regulation
-                q_hyp = self.q_indoor[ilev] + (dt / Ql) * hllev
+                q_hyp = self.q_indoor[ilev] + (dt / Ql_eff) * hllev
                 q_hi = self.params["TARGHUM"] + self.params["GAPHUM"]
                 q_lo = self.params["TARGHUM"] - self.params["GAPHUM"]
 
                 if q_hyp > q_hi:
-                    hlneed = hllev - (Ql / dt) * (q_hi - self.q_indoor[ilev])
+                    hlneed = hllev - (Ql_eff / dt) * (q_hi - self.q_indoor[ilev])
                     if self.q_indoor[ilev] > q_hi and (self.q_indoor[ilev] - q_hi) / dt > hum_rat:
-                        hlneed = hllev + hum_rat * Ql
+                        hlneed = hllev + hum_rat * Ql_eff
                 elif q_hyp < q_lo:
-                    hlneed = hllev - (Ql / dt) * (q_lo - self.q_indoor[ilev])
+                    hlneed = hllev - (Ql_eff / dt) * (q_lo - self.q_indoor[ilev])
                     if self.q_indoor[ilev] < q_lo and (q_lo - self.q_indoor[ilev]) / dt > hum_rat:
-                        hlneed = hllev - hum_rat * Ql
+                        hlneed = hllev - hum_rat * Ql_eff
 
             # --- 8. HVAC Performance & Atmospheric Rejection (WRF air_cond BEFORE state update) ---
             # Matching WRF module_sf_bem.F:806-812 & 2286-2309: dehumidification occurs only
@@ -328,8 +339,8 @@ class Building:
             self.electricity_ac[ilev] = consump
 
             # Update indoor air state variables
-            self.t_indoor[ilev] += (dt / Qb) * (hslev - hsneed)
-            self.q_indoor[ilev] = max(0.0, self.q_indoor[ilev] + (dt / Ql) * (hllev - hlneed))
+            self.t_indoor[ilev] += (dt / Qb_eff) * (hslev - hsneed)
+            self.q_indoor[ilev] = max(0.0, self.q_indoor[ilev] + (dt / Ql_eff) * (hllev - hlneed))
 
             # --- 9. Solve Vertical Envelope Conduction (Walls & Windows) ---
             # A. Walls (with linearized implicit surface damping for stability on 2.5 mm exterior skin)

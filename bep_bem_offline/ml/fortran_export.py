@@ -41,6 +41,7 @@ from .schema import (
     IDX_STATIC_AKSB,
     IDX_STATIC_AKSG,
     IDX_STATIC_ALBR,
+    IDX_STATIC_ALBB,
     IDX_STATIC_ALBG,
     IDX_STATIC_EPSR,
     IDX_STATIC_EPSB,
@@ -64,6 +65,7 @@ from .schema import (
     IDX_DYN_SWDDIR,
     IDX_DYN_SWDDIF,
     IDX_DYN_GLW,
+    IDX_DYN_COS_ZEN,
     IDX_DYN_HSEQUIP,
     IDX_DYN_RAINBL,
     SLICE_OUT_BT,
@@ -186,6 +188,11 @@ def _collect_export_tensors(model, scaler):
             "use_envelope_rc": bool(model.use_envelope_rc),
             "use_analytical_hvac": bool(model.use_analytical_hvac),
             "rc_v3_bounds": bool(model.rc_v3_bounds),
+            "uncapped_wall_hc": bool(model.uncapped_wall_hc),
+            "use_ac_latent_exhaust": bool(model.use_ac_latent_exhaust),
+            "rc_v4_bounds": bool(model.rc_v4_bounds),
+            "use_2d_radiosity": bool(model.use_2d_radiosity),
+            "implicit_wall_corrector": bool(model.implicit_wall_corrector),
         }
     else:
         raise TypeError(f"Unsupported model type for Fortran export: {type(model).__name__}")
@@ -550,7 +557,11 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
         ss_can = xs_raw[:, SLICE_STATIC_SS]
         pb_can = xs_raw[:, SLICE_STATIC_PB]
         albr = xs_raw[:, IDX_STATIC_ALBR:IDX_STATIC_ALBR + 1]
+        albb = xs_raw[:, IDX_STATIC_ALBB:IDX_STATIC_ALBB + 1]
         albg = xs_raw[:, IDX_STATIC_ALBG:IDX_STATIC_ALBG + 1]
+        albr_c = np.clip(albr, np.float32(0.01), np.float32(0.95)).astype(np.float32)
+        albb_c = np.clip(albb, np.float32(0.01), np.float32(0.95)).astype(np.float32)
+        albg_c = np.clip(albg, np.float32(0.01), np.float32(0.95)).astype(np.float32)
         emiss = np.clip(
             (xs_raw[:, IDX_STATIC_EPSR:IDX_STATIC_EPSR + 1]
              + xs_raw[:, IDX_STATIC_EPSB:IDX_STATIC_EPSB + 1]
@@ -594,8 +605,11 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
             q = xdt[:, SLICE_DYN_Q]
             rho = np.maximum(xdt[:, SLICE_DYN_RHO], np.float32(0.5))
             p_sfc = np.maximum(xdt[:, IDX_DYN_P_SFC:IDX_DYN_P_SFC + 1], np.float32(50000.0))
-            sw_tot = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1] + xdt[:, IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1])
+            swddir = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1]).astype(np.float32)
+            swddif = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1]).astype(np.float32)
+            sw_tot = np.maximum(np.float32(0.0), swddir + swddif).astype(np.float32)
             glw = xdt[:, IDX_DYN_GLW:IDX_DYN_GLW + 1]
+            cos_z = np.clip(xdt[:, IDX_DYN_COS_ZEN:IDX_DYN_COS_ZEN + 1], np.float32(0.0), np.float32(1.0)).astype(np.float32)
             rainbl = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_RAINBL:IDX_DYN_RAINBL + 1])
 
             # 24 relative physics features
@@ -718,6 +732,11 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
         use_envelope_rc = bool(manifest.get("use_envelope_rc", True))
         use_analytical_hvac = bool(manifest.get("use_analytical_hvac", False))
         rc_v3_bounds = bool(manifest.get("rc_v3_bounds", False))
+        uncapped_wall_hc = bool(manifest.get("uncapped_wall_hc", False))
+        use_ac_latent_exhaust = bool(manifest.get("use_ac_latent_exhaust", False))
+        rc_v4_bounds = bool(manifest.get("rc_v4_bounds", False))
+        use_2d_radiosity = bool(manifest.get("use_2d_radiosity", False))
+        implicit_wall_corrector = bool(manifest.get("implicit_wall_corrector", False))
         cp_u = np.float32(1004.0)
         latent = np.float32(2.45e+06)
         rcp_u = np.float32(287.0 / 1004.0)
@@ -755,7 +774,11 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
         aksb = np.maximum(xs_raw[:, IDX_STATIC_AKSB:IDX_STATIC_AKSB + 1], np.float32(0.05)).astype(np.float32)
         aksg = np.maximum(xs_raw[:, IDX_STATIC_AKSG:IDX_STATIC_AKSG + 1], np.float32(0.05)).astype(np.float32)
         albr = xs_raw[:, IDX_STATIC_ALBR:IDX_STATIC_ALBR + 1]
+        albb = xs_raw[:, IDX_STATIC_ALBB:IDX_STATIC_ALBB + 1]
         albg = xs_raw[:, IDX_STATIC_ALBG:IDX_STATIC_ALBG + 1]
+        albr_c = np.clip(albr, np.float32(0.01), np.float32(0.95)).astype(np.float32)
+        albb_c = np.clip(albb, np.float32(0.01), np.float32(0.95)).astype(np.float32)
+        albg_c = np.clip(albg, np.float32(0.01), np.float32(0.95)).astype(np.float32)
         epsr = np.clip(xs_raw[:, IDX_STATIC_EPSR:IDX_STATIC_EPSR + 1], np.float32(0.5), np.float32(1.0)).astype(np.float32)
         epsb = np.clip(xs_raw[:, IDX_STATIC_EPSB:IDX_STATIC_EPSB + 1], np.float32(0.5), np.float32(1.0)).astype(np.float32)
         epsg = np.clip(xs_raw[:, IDX_STATIC_EPSG:IDX_STATIC_EPSG + 1], np.float32(0.5), np.float32(1.0)).astype(np.float32)
@@ -810,8 +833,11 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
             q = xdt[:, SLICE_DYN_Q]
             rho = np.maximum(xdt[:, SLICE_DYN_RHO], np.float32(0.5))
             p_sfc = np.maximum(xdt[:, IDX_DYN_P_SFC:IDX_DYN_P_SFC + 1], np.float32(50000.0))
-            sw_tot = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1] + xdt[:, IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1])
+            swddir = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIR:IDX_DYN_SWDDIR + 1]).astype(np.float32)
+            swddif = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_SWDDIF:IDX_DYN_SWDDIF + 1]).astype(np.float32)
+            sw_tot = np.maximum(np.float32(0.0), swddir + swddif).astype(np.float32)
             glw = xdt[:, IDX_DYN_GLW:IDX_DYN_GLW + 1]
+            cos_z = np.clip(xdt[:, IDX_DYN_COS_ZEN:IDX_DYN_COS_ZEN + 1], np.float32(0.0), np.float32(1.0)).astype(np.float32)
             hsequip_m = np.maximum(xdt[:, IDX_DYN_HSEQUIP:IDX_DYN_HSEQUIP + 1], np.float32(0.0)).astype(np.float32)
             rainbl = np.maximum(np.float32(0.0), xdt[:, IDX_DYN_RAINBL:IDX_DYN_RAINBL + 1])
 
@@ -868,16 +894,19 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
 
             vett = np.sqrt(u * u + v * v + np.float32(1.0e-8)).astype(np.float32)
             v_fps = (vett / np.float32(0.3048)).astype(np.float32)
-            hc_wall = np.minimum(
-                np.where(vett < np.float32(4.88), np.float32(5.678) * (np.float32(1.09) + np.float32(0.23) * v_fps),
-                         np.float32(5.678) * np.float32(0.53) * np.power(np.maximum(v_fps, np.float32(0.1)), np.float32(0.78))),
-                rho * cp_u / dt_f,
+            hc_wall = np.where(
+                vett < np.float32(4.88),
+                np.float32(5.678) * (np.float32(1.09) + np.float32(0.23) * v_fps),
+                np.float32(5.678) * np.float32(0.53) * np.power(np.maximum(v_fps, np.float32(0.1)), np.float32(0.78)),
             ).astype(np.float32)
-            hc_win = np.minimum(
-                np.where(vett < np.float32(4.88), np.float32(5.678) * (np.float32(0.99) + np.float32(0.21) * v_fps),
-                         np.float32(5.678) * np.float32(0.50) * np.power(np.maximum(v_fps, np.float32(0.1)), np.float32(0.78))),
-                rho * cp_u / dt_f,
+            hc_win = np.where(
+                vett < np.float32(4.88),
+                np.float32(5.678) * (np.float32(0.99) + np.float32(0.21) * v_fps),
+                np.float32(5.678) * np.float32(0.50) * np.power(np.maximum(v_fps, np.float32(0.1)), np.float32(0.78)),
             ).astype(np.float32)
+            if not uncapped_wall_hc:
+                hc_wall = np.minimum(hc_wall, rho * cp_u / dt_f).astype(np.float32)
+                hc_win = np.minimum(hc_win, rho * cp_u / dt_f).astype(np.float32)
             wall_geom = (np.float32(2.0) * pb_can / (np.maximum(ws + bs, np.float32(1.0)) * vl * rho * cp_u)).astype(np.float32)
             fact_road = (street_f / (vl[:, 0:1] * dz_f)).astype(np.float32)
             fact_roof = (ss_shift * plan_f / (vl * dz_f)).astype(np.float32)
@@ -910,32 +939,127 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
                 q_target_dry = np.maximum(np.full_like(q_in_n, np.float32(0.010)), q_in_n - np.float32(1.0e-6) * dt_f).astype(np.float32)
 
             day_mask = (sw_tot > np.float32(1.0e-6)).astype(np.float32)
-            rs_abs = (sw_tot * _np_sigmoid_f32(raw[:, 3 * NZ_CANOPY:3 * NZ_CANOPY + 1]) * day_mask).astype(np.float32)
-
-            sw_logits = np.concatenate([
-                env_raw[:, 0:3],
-                (env_raw[:, 3:4] + np.log(np.maximum(pwin, np.float32(1.0e-4)))).astype(np.float32),
-            ], axis=-1).astype(np.float32)
-            w_sw = _np_softmax_f32(sw_logits)
             w_lw = _np_softmax_f32(env_raw[:, 4:7])
-            q_sw_in = (w_sw[:, 3:4] * rs_abs).astype(np.float32)
 
-            if rc_v3_bounds:
+            if use_2d_radiosity:
+                albwin_f = np.float32(0.1426)
+                emwin_f = np.float32(0.9)
+                albw_eff = ((np.float32(1.0) - pwin) * albb_c + pwin * albwin_f).astype(np.float32)
+                emw_eff = ((np.float32(1.0) - pwin) * epsb + pwin * emwin_f).astype(np.float32)
+                rhog_lw = (np.float32(1.0) - epsg).astype(np.float32)
+                rhow_lw = (np.float32(1.0) - emw_eff).astype(np.float32)
+
+                h_can = (pb_sum_cl * dz_f).astype(np.float32)
+                ws_cl = np.maximum(ws, np.float32(1.0)).astype(np.float32)
+                r_can = (h_can / ws_cl).astype(np.float32)
+                diag_c = np.sqrt(np.float32(1.0) + r_can * r_can).astype(np.float32)
+                psi_gs = (diag_c - r_can).astype(np.float32)
+                psi_gw = (np.float32(0.5) * (np.float32(1.0) + r_can - diag_c)).astype(np.float32)
+                psi_wg = (psi_gw / r_can).astype(np.float32)
+                psi_ww = np.maximum(np.float32(0.0), np.float32(1.0) - np.float32(2.0) * psi_wg).astype(np.float32)
+
+                z_max = np.maximum(np.sum((pb_can > np.float32(0.0)).astype(np.float32), axis=-1, keepdims=True) * dz_f, np.float32(1.0)).astype(np.float32)
+                z_max = np.maximum(z_max, h_can).astype(np.float32)
+                r_sw = ((z_max + np.float32(10.0)) / ws_cl).astype(np.float32)
+                d_sw = np.sqrt(np.float32(1.0) + r_sw * r_sw).astype(np.float32)
+                psi_gs_sw = (d_sw - r_sw).astype(np.float32)
+                dz_r = ((z_max + np.float32(10.0) - h_can) / ws_cl).astype(np.float32)
+                psi_ws_sw = np.maximum(
+                    np.float32(0.0),
+                    (r_can + np.sqrt(np.float32(1.0) + dz_r * dz_r) - d_sw) / (np.float32(2.0) * r_can),
+                ).astype(np.float32)
+
+                det_sw = np.maximum(
+                    (np.float32(1.0) - albw_eff * psi_ww) - np.float32(2.0) * albg_c * albw_eff * psi_gw * psi_wg,
+                    np.float32(1.0e-4),
+                ).astype(np.float32)
+                det_lw = np.maximum(
+                    (np.float32(1.0) - rhow_lw * psi_ww) - np.float32(2.0) * rhog_lw * rhow_lw * psi_gw * psi_wg,
+                    np.float32(1.0e-4),
+                ).astype(np.float32)
+
+                tan_z = (np.sqrt(np.maximum(np.float32(0.0), np.float32(1.0) - cos_z * cos_z)) / np.maximum(cos_z, np.float32(0.05))).astype(np.float32)
+                fg_base = np.clip(np.float32(1.0) - np.float32(0.63661977) * r_can * tan_z, np.float32(0.0), np.float32(1.0)).astype(np.float32)
+                fg_dir = np.clip(fg_base + np.float32(0.15) * np.tanh(env_raw[:, 0:1]), np.float32(0.0), np.float32(1.0)).astype(np.float32)
+                s_g0 = (fg_dir * swddir + psi_gs_sw * swddif).astype(np.float32)
+                s_w0 = (((np.float32(1.0) - fg_dir) / (np.float32(2.0) * r_can)) * swddir + psi_ws_sw * swddif).astype(np.float32)
+                i_g_sw = (((np.float32(1.0) - albw_eff * psi_ww) * s_g0 + np.float32(2.0) * albw_eff * psi_gw * s_w0) / det_sw).astype(np.float32)
+                i_w_sw = ((albg_c * psi_wg * s_g0 + s_w0) / det_sw).astype(np.float32)
+
+                m_sw_g = (np.float32(1.0) + np.float32(0.04) * np.tanh(env_raw[:, 1:2])).astype(np.float32)
+                m_sw_w = (np.float32(1.0) + np.float32(0.04) * np.tanh(env_raw[:, 2:3])).astype(np.float32)
+                f_win_in = (np.float32(0.55) + np.float32(0.45) * _np_sigmoid_f32(env_raw[:, 3:4])).astype(np.float32)
+                m_sw_can = (np.float32(1.0) + np.float32(0.04) * np.tanh(raw[:, 3 * NZ_CANOPY:3 * NZ_CANOPY + 1])).astype(np.float32)
+
+                sw_road_u = (street_f * (np.float32(1.0) - albg_c) * i_g_sw * m_sw_g * m_sw_can * day_mask).astype(np.float32)
+                sw_roof_u = (plan_f * (np.float32(1.0) - albr_c) * sw_tot * day_mask).astype(np.float32)
+                sw_win_tot_u = (wall_area_f * pwin * (np.float32(1.0) - albwin_f) * i_w_sw * m_sw_can * day_mask).astype(np.float32)
+                sw_wall_u = (
+                    wall_area_f * (np.float32(1.0) - pwin) * (np.float32(1.0) - albb_c) * i_w_sw * m_sw_w * m_sw_can * day_mask
+                    + (np.float32(1.0) - f_win_in) * sw_win_tot_u
+                ).astype(np.float32)
+                sw_win_u = (f_win_in * sw_win_tot_u).astype(np.float32)
+                rs_sum_u = (sw_road_u + sw_roof_u + sw_wall_u + sw_win_u).astype(np.float32)
+                sw_cap = np.minimum(np.float32(1.0), sw_tot / np.maximum(rs_sum_u, np.float32(1.0e-6))).astype(np.float32)
+
+                sw_road = (sw_road_u * sw_cap).astype(np.float32)
+                sw_roof = (sw_roof_u * sw_cap).astype(np.float32)
+                sw_wall = (sw_wall_u * sw_cap).astype(np.float32)
+                q_sw_in = (sw_win_u * sw_cap).astype(np.float32)
+                rs_abs = (sw_road + sw_roof + sw_wall + q_sw_in).astype(np.float32)
+
+                def _lw_rad_2d_np(tg_in, tr_in, tw_in, twin_in):
+                    e_g = (epsg * np.float32(SIGMA_SB) * np.power(tg_in, np.float32(4.0))).astype(np.float32)
+                    e_r = (epsr * np.float32(SIGMA_SB) * np.power(tr_in, np.float32(4.0))).astype(np.float32)
+                    e_w = (((np.float32(1.0) - pwin) * epsb * np.power(tw_in, np.float32(4.0)) + pwin * emwin_f * np.power(twin_in, np.float32(4.0))) * np.float32(SIGMA_SB)).astype(np.float32)
+                    b_g_lw = (psi_gs * glw + np.float32(2.0) * psi_gw * e_w).astype(np.float32)
+                    b_w_lw = (psi_wg * glw + psi_wg * e_g + psi_ww * e_w).astype(np.float32)
+                    l_g = (((np.float32(1.0) - rhow_lw * psi_ww) * b_g_lw + np.float32(2.0) * rhow_lw * psi_gw * b_w_lw) / det_lw).astype(np.float32)
+                    l_w = ((rhog_lw * psi_wg * b_g_lw + b_w_lw) / det_lw).astype(np.float32)
+                    lw_g_b = (street_f * (epsg * l_g - e_g)).astype(np.float32)
+                    lw_r_b = (plan_f * (epsr * glw - e_r)).astype(np.float32)
+                    lw_w_b = (wall_area_f * (emw_eff * l_w - e_w)).astype(np.float32)
+                    lw_b_tot = (lw_g_b + lw_r_b + lw_w_b).astype(np.float32)
+                    rl_b = (glw - lw_b_tot).astype(np.float32)
+                    rl_l = (rl_b + np.float32(15.0) * np.tanh(raw[:, 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2])).astype(np.float32)
+                    rl_u = (np.float32(50.0) + np.float32(50.0) * _np_softplus4_f32((rl_l - np.float32(50.0)) / np.float32(50.0))).astype(np.float32)
+                    lw_del = ((glw - rl_u) - lw_b_tot).astype(np.float32)
+                    return rl_u, (lw_g_b + w_lw[:, 0:1] * lw_del).astype(np.float32), (lw_r_b + w_lw[:, 1:2] * lw_del).astype(np.float32), (lw_w_b + w_lw[:, 2:3] * lw_del).astype(np.float32)
+            else:
+                rs_abs = (sw_tot * _np_sigmoid_f32(raw[:, 3 * NZ_CANOPY:3 * NZ_CANOPY + 1]) * day_mask).astype(np.float32)
+                sw_logits = np.concatenate([
+                    env_raw[:, 0:3],
+                    (env_raw[:, 3:4] + np.log(np.maximum(pwin, np.float32(1.0e-4)))).astype(np.float32),
+                ], axis=-1).astype(np.float32)
+                w_sw = _np_softmax_f32(sw_logits)
+                sw_road = (w_sw[:, 0:1] * rs_abs).astype(np.float32)
+                sw_roof = (w_sw[:, 1:2] * rs_abs).astype(np.float32)
+                sw_wall = (w_sw[:, 2:3] * rs_abs).astype(np.float32)
+                q_sw_in = (w_sw[:, 3:4] * rs_abs).astype(np.float32)
+
+            if rc_v3_bounds or rc_v4_bounds:
                 _cap_m = lambda v: np.exp(np.clip(v, np.float32(-1.5), np.float32(1.5))).astype(np.float32)
                 _cnd_m = lambda v: np.exp(np.clip(v, np.float32(-1.0), np.float32(1.0))).astype(np.float32)
 
                 c_s_road = np.maximum(street_f * capg * (np.float32(0.015) * _cap_m(env_raw[:, 7:8])), np.float32(1.5e3)).astype(np.float32)
                 c_d_road = np.maximum(street_f * capg * (np.float32(0.50) * _cap_m(env_raw[:, 8:9])), np.float32(1.0e4)).astype(np.float32)
                 u_sd_road = (street_f * aksg * (np.float32(8.0) * _cnd_m(env_raw[:, 9:10]))).astype(np.float32)
-                u_deep_road = (street_f * aksg * (np.float32(4.0) * _cnd_m(env_raw[:, 10:11]))).astype(np.float32)
+                if rc_v4_bounds:
+                    u_deep_road = (street_f * aksg * (np.float32(4.0) * np.exp(np.clip(env_raw[:, 10:11], np.float32(-1.5), np.float32(2.0))))).astype(np.float32)
+                else:
+                    u_deep_road = (street_f * aksg * (np.float32(4.0) * _cnd_m(env_raw[:, 10:11]))).astype(np.float32)
 
                 c_s_roof = np.maximum(plan_f * capr * (np.float32(0.015) * _cap_m(env_raw[:, 11:12])), np.float32(1.5e3)).astype(np.float32)
                 c_d_roof = np.maximum(plan_f * capr * (np.float32(0.25) * _cap_m(env_raw[:, 12:13])), np.float32(1.0e4)).astype(np.float32)
                 u_sd_roof = (plan_f * aksr * (np.float32(8.0) * _cnd_m(env_raw[:, 13:14]))).astype(np.float32)
                 u_in_roof = (plan_f * (np.float32(3.0) * _cnd_m(env_raw[:, 14:15]))).astype(np.float32)
 
-                c_s_wall = np.maximum(wall_area_f * capb * (np.float32(0.040) * _cap_m(env_raw[:, 15:16])), np.float32(1.5e3)).astype(np.float32)
-                c_d_wall = np.maximum(wall_area_f * capb * (np.float32(0.22) * _cap_m(env_raw[:, 16:17])), np.float32(1.0e4)).astype(np.float32)
+                if implicit_wall_corrector:
+                    c_s_wall = np.maximum(wall_area_f * capb * (np.float32(0.015) * _cap_m(env_raw[:, 15:16])), np.float32(1.5e3)).astype(np.float32)
+                    c_d_wall = np.maximum(wall_area_f * capb * (np.float32(0.15) * _cap_m(env_raw[:, 16:17])), np.float32(1.0e4)).astype(np.float32)
+                else:
+                    c_s_wall = np.maximum(wall_area_f * capb * (np.float32(0.040) * _cap_m(env_raw[:, 15:16])), np.float32(1.5e3)).astype(np.float32)
+                    c_d_wall = np.maximum(wall_area_f * capb * (np.float32(0.22) * _cap_m(env_raw[:, 16:17])), np.float32(1.0e4)).astype(np.float32)
                 u_sd_wall = (wall_area_f * aksb * (np.float32(8.0) * _cnd_m(env_raw[:, 17:18]))).astype(np.float32)
                 u_in_wall = (wall_area_f * (np.float32(3.0) * _cnd_m(env_raw[:, 18:19]))).astype(np.float32)
 
@@ -1000,13 +1124,22 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
                 hc_roof_tot = np.sum(ss_shift * plan_f * mask_tq * (hc_roof0 / exner + h_lat_roof), axis=-1, keepdims=True).astype(np.float32)
                 h_ext_roof = (hc_roof_tot + plan_f * np.float32(4.0) * epsr * np.float32(SIGMA_SB) * np.power(t_roof_s_n, np.float32(3.0))).astype(np.float32)
 
-                hc_wall_tot = np.sum((np.float32(1.0) - pwin) * wall_geom * rho * cp_u * mask_tq * vl * hc_wall / exner, axis=-1, keepdims=True).astype(np.float32)
+                if implicit_wall_corrector:
+                    hc_wall_tot = np.sum((np.float32(1.0) - pwin) * wall_geom * vol_wt * cp_u * mask_tq * hc_wall / exner, axis=-1, keepdims=True).astype(np.float32)
+                else:
+                    hc_wall_tot = np.sum((np.float32(1.0) - pwin) * wall_geom * rho * cp_u * mask_tq * vl * hc_wall / exner, axis=-1, keepdims=True).astype(np.float32)
                 h_ext_wall = (hc_wall_tot + wall_area_f * np.float32(4.0) * epsb * np.float32(SIGMA_SB) * np.power(t_wall_s_n, np.float32(3.0))).astype(np.float32)
 
-                t_eff_rad0 = (street_f * t_road_s_n + plan_f * (np.float32(0.5) * t_roof_s_n + np.float32(0.5) * t_wall_s_n)).astype(np.float32)
-                rl_lin0 = (emiss * np.float32(SIGMA_SB) * np.power(t_eff_rad0, np.float32(4.0)) + raw[:, 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * np.float32(50.0)).astype(np.float32)
-                rl_up0 = (np.float32(50.0) + np.float32(50.0) * _np_softplus4_f32((rl_lin0 - np.float32(50.0)) / np.float32(50.0))).astype(np.float32)
-                lw_net0 = (glw - rl_up0).astype(np.float32)
+                if use_2d_radiosity:
+                    rl_up0, lw0_road, lw0_roof, lw0_wall = _lw_rad_2d_np(t_road_s_n, t_roof_s_n, t_wall_s_n, t_win_next)
+                else:
+                    t_eff_rad0 = (street_f * t_road_s_n + plan_f * (np.float32(0.5) * t_roof_s_n + np.float32(0.5) * t_wall_s_n)).astype(np.float32)
+                    rl_lin0 = (emiss * np.float32(SIGMA_SB) * np.power(t_eff_rad0, np.float32(4.0)) + raw[:, 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * np.float32(50.0)).astype(np.float32)
+                    rl_up0 = (np.float32(50.0) + np.float32(50.0) * _np_softplus4_f32((rl_lin0 - np.float32(50.0)) / np.float32(50.0))).astype(np.float32)
+                    lw_net0 = (glw - rl_up0).astype(np.float32)
+                    lw0_road = (w_lw[:, 0:1] * lw_net0).astype(np.float32)
+                    lw0_roof = (w_lw[:, 1:2] * lw_net0).astype(np.float32)
+                    lw0_wall = (w_lw[:, 2:3] * lw_net0).astype(np.float32)
 
                 h_road0_air = np.sum((-sf_road0 / (rho[:, 0:1] * cp_u)) * fact_road * mask_tq[:, 0:1] * vol_wt[:, 0:1] * cp_u, axis=-1, keepdims=True).astype(np.float32)
                 le_road0_air = np.sum((-lf_road0 / (rho[:, 0:1] * latent)) * fact_road * mask_tq[:, 0:1] * vol_wt[:, 0:1] * latent, axis=-1, keepdims=True).astype(np.float32)
@@ -1014,9 +1147,9 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
                 le_roof0_air = np.sum((-lf_roof0 / (rho * latent)) * fact_roof * mask_tq * vol_wt * latent, axis=-1, keepdims=True).astype(np.float32)
                 h_wall0_air = np.sum(bt_wall0 * mask_tq * vol_wt * cp_u, axis=-1, keepdims=True).astype(np.float32)
 
-                q0_road = (w_sw[:, 0:1] * rs_abs + w_lw[:, 0:1] * lw_net0 - h_road0_air - le_road0_air).astype(np.float32)
-                q0_roof = (w_sw[:, 1:2] * rs_abs + w_lw[:, 1:2] * lw_net0 - h_roof0_air - le_roof0_air).astype(np.float32)
-                q0_wall = (w_sw[:, 2:3] * rs_abs + w_lw[:, 2:3] * lw_net0 - h_wall0_air).astype(np.float32)
+                q0_road = (sw_road + lw0_road - h_road0_air - le_road0_air).astype(np.float32)
+                q0_roof = (sw_roof + lw0_roof - h_roof0_air - le_roof0_air).astype(np.float32)
+                q0_wall = (sw_wall + lw0_wall - h_wall0_air).astype(np.float32)
 
                 dx_rs_p, _, _, _, _ = _solve_rc_2node_delta_np_f32(t_road_s_n, t_road_d_n, tglend, q0_road, c_s_road, c_d_road, u_sd_road, u_deep_road, dt_f, h_ext=h_ext_road)
                 dx_fs0_p, dx_fd0_p, s_fs_p, _, u_eff_rp = _solve_rc_2node_delta_np_f32(t_roof_s_n, t_roof_d_n, t_in_n, q0_roof, c_s_roof, c_d_roof, u_sd_roof, u_in_roof, dt_f, h_ext=h_ext_roof)
@@ -1069,21 +1202,34 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
             h_surf_tot = (h_road_to_air + h_roof_to_air + h_wall_to_air).astype(np.float32)
             le_surf_tot = (le_road_to_air + le_roof_to_air).astype(np.float32)
 
-            t_eff_rad = street_f * t_road_flux + plan_f * (np.float32(0.5) * t_roof_flux + np.float32(0.5) * t_wall_flux)
-            rl_anchor = emiss * np.float32(SIGMA_SB) * np.power(t_eff_rad, np.float32(4.0))
-            rl_lin = rl_anchor + raw[:, 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * np.float32(50.0)
-            rl_up = (np.float32(50.0) + np.float32(50.0) * _np_softplus4_f32((rl_lin - np.float32(50.0)) / np.float32(50.0))).astype(np.float32)
+            if use_2d_radiosity:
+                rl_up, lw_road, lw_roof, lw_wall = _lw_rad_2d_np(t_road_flux, t_roof_flux, t_wall_flux, t_win_next)
+            else:
+                t_eff_rad = street_f * t_road_flux + plan_f * (np.float32(0.5) * t_roof_flux + np.float32(0.5) * t_wall_flux)
+                rl_anchor = emiss * np.float32(SIGMA_SB) * np.power(t_eff_rad, np.float32(4.0))
+                rl_lin = rl_anchor + raw[:, 3 * NZ_CANOPY + 1:3 * NZ_CANOPY + 2] * np.float32(50.0)
+                rl_up = (np.float32(50.0) + np.float32(50.0) * _np_softplus4_f32((rl_lin - np.float32(50.0)) / np.float32(50.0))).astype(np.float32)
+                lw_net_tot = (glw - rl_up).astype(np.float32)
+                lw_road = (w_lw[:, 0:1] * lw_net_tot).astype(np.float32)
+                lw_roof = (w_lw[:, 1:2] * lw_net_tot).astype(np.float32)
+                lw_wall = (w_lw[:, 2:3] * lw_net_tot).astype(np.float32)
+
             ts_urb = np.power(rl_up / (emiss * np.float32(SIGMA_SB)), np.float32(0.25)).astype(np.float32)
             grdflx = (rs_abs + glw - rl_up - h_surf_tot - le_surf_tot).astype(np.float32)
 
-            lw_net_tot = (glw - rl_up).astype(np.float32)
-            q_ext_road = (w_sw[:, 0:1] * rs_abs + w_lw[:, 0:1] * lw_net_tot - h_road_to_air - le_road_to_air).astype(np.float32)
-            q_ext_roof = (w_sw[:, 1:2] * rs_abs + w_lw[:, 1:2] * lw_net_tot - h_roof_to_air - le_roof_to_air).astype(np.float32)
-            q_ext_wall = (w_sw[:, 2:3] * rs_abs + w_lw[:, 2:3] * lw_net_tot - h_wall_to_air).astype(np.float32)
+            q_ext_road = (sw_road + lw_road - h_road_to_air - le_road_to_air).astype(np.float32)
+            q_ext_roof = (sw_roof + lw_roof - h_roof_to_air - le_roof_to_air).astype(np.float32)
+            use_imp_wall = implicit_wall_corrector and use_envelope_rc
+            if use_imp_wall:
+                q_ext_wall_solve = (sw_wall + lw_wall - h_wall0_air).astype(np.float32)
+                h_ext_wall_s2 = hc_wall_tot
+            else:
+                q_ext_wall_solve = (sw_wall + lw_wall - h_wall_to_air).astype(np.float32)
+                h_ext_wall_s2 = np.float32(0.0)
 
             dx_rs, dx_rd, _, _, _ = _solve_rc_2node_delta_np_f32(t_road_s_n, t_road_d_n, tglend, q_ext_road, c_s_road, c_d_road, u_sd_road, u_deep_road, dt_f)
             dx_fs0, dx_fd0, s_fs, s_fd, u_eff_roof = _solve_rc_2node_delta_np_f32(t_roof_s_n, t_roof_d_n, t_in_n, q_ext_roof, c_s_roof, c_d_roof, u_sd_roof, u_in_roof, dt_f)
-            dx_ws0, dx_wd0, s_ws, s_wd, u_eff_wall = _solve_rc_2node_delta_np_f32(t_wall_s_n, t_wall_i_n, t_in_n, q_ext_wall, c_s_wall, c_d_wall, u_sd_wall, u_in_wall, dt_f)
+            dx_ws0, dx_wd0, s_ws, s_wd, u_eff_wall = _solve_rc_2node_delta_np_f32(t_wall_s_n, t_wall_i_n, t_in_n, q_ext_wall_solve, c_s_wall, c_d_wall, u_sd_wall, u_in_wall, dt_f, h_ext=h_ext_wall_s2)
 
             q_env0 = (u_in_roof * ((t_roof_d_n + dx_fd0) - t_in_n) + u_in_wall * ((t_wall_i_n + dx_wd0) - t_in_n) + u_win_in * (t_win_next - t_in_n)).astype(np.float32)
             if use_indoor_ode:
@@ -1106,7 +1252,7 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
                     c_ac_dehum = (m_dehum / cop).astype(np.float32)
                     c_ac_heat = (q_heat_room / cop).astype(np.float32)
                     cm_ac = (c_ac_cool_base + c_ac_dehum + c_ac_heat).astype(np.float32)
-                    h_ac_out = (q_cool_room + c_ac_cool_base).astype(np.float32)
+                    h_ac_out = (q_cool_room + c_ac_cool_base + c_ac_dehum).astype(np.float32) if use_ac_latent_exhaust else (q_cool_room + c_ac_cool_base).astype(np.float32)
 
                     pb_pos = (pb_can > np.float32(0.0)).astype(np.float32)
                     ac_logits = (np.log(np.maximum(pb_can, np.float32(1.0e-8))) + np.float32(0.5) * np.tanh(raw[:, 2 * NZ_CANOPY:3 * NZ_CANOPY])).astype(np.float32)
@@ -1114,13 +1260,19 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
                     w_ac = (_np_softmax_f32(ac_logits_m) * pb_pos).astype(np.float32)
                     w_ac = (w_ac / np.maximum(np.sum(w_ac, axis=-1, keepdims=True), np.float32(1.0e-8))).astype(np.float32)
                     b_ac = ((w_ac * h_ac_out) / (vol_wt * cp_u) * mask_ac).astype(np.float32)
+                    if use_ac_latent_exhaust:
+                        bq_ac = ((w_ac * m_dehum) / (vol_wt * latent) * mask_ac).astype(np.float32)
+                    else:
+                        bq_ac = np.zeros_like(pt, dtype=np.float32)
                 else:
                     rhs_in = (q_env0 + q_vent_t0 + q_sw_in + q_int_urb - q_cool_room + q_heat_room).astype(np.float32)
                     dx_in = ((dt_f * rhs_in) / c_in_eff).astype(np.float32)
                     dq_in = ((dt_f * (m_vent_0 + m_int_urb - m_dehum)) / ql_in_eff).astype(np.float32)
+                    bq_ac = np.zeros_like(pt, dtype=np.float32)
             else:
                 dx_in = raw_s[:, 7:8]
                 dq_in = raw_s[:, 8:9]
+                bq_ac = np.zeros_like(pt, dtype=np.float32)
                 if use_analytical_hvac:
                     cm_ac = np.zeros_like(t_in_n, dtype=np.float32)
                     b_ac = np.zeros_like(pt, dtype=np.float32)
@@ -1144,10 +1296,16 @@ def forward_from_binary_np(weights, manifest, x_static_raw, x_dyn_seq_raw, h0=No
             t_in_next = np.clip(t_in_n + dx_in, np.float32(150.0), np.float32(450.0)).astype(np.float32)
             q_in_next = np.clip(q_in_n + dq_in, np.float32(1.0e-6), np.float32(0.06)).astype(np.float32)
 
+            if use_imp_wall:
+                bt_wall = (wall_geom * ((np.float32(1.0) - pwin) * hc_wall * (t_wall_s_n / exner - pt) + pwin * hc_win * (t_win_next / exner - pt))).astype(np.float32)
+                h_wall_to_air = np.sum(bt_wall * mask_tq * vol_wt * cp_u, axis=-1, keepdims=True)
+                h_surf_tot = (h_road_to_air + h_roof_to_air + h_wall_to_air).astype(np.float32)
+                grdflx = (rs_abs + glw - rl_up - h_surf_tot - le_surf_tot).astype(np.float32)
+
             bt_vent = (-vent_rate * (pt * exner - t_in_next)).astype(np.float32)
             bq_vent = (-vent_rate * (q - q_in_next)).astype(np.float32)
             b_t = ((bt_wall + bt_roof + bt_road + bt_vent + b_ac + db_t_res) * mask_tq).astype(np.float32)
-            b_q = ((bq_roof + bq_road + bq_vent + db_q_res) * mask_tq).astype(np.float32)
+            b_q = ((bq_roof + bq_road + bq_vent + bq_ac + db_q_res) * mask_tq).astype(np.float32)
 
             y_t = np.concatenate([b_t, b_q, b_ac, rs_abs, rl_up, grdflx, ts_urb, cm_ac, t_in_next, q_in_next], axis=-1).astype(np.float32)
             s = np.concatenate([
@@ -2156,6 +2314,11 @@ end module module_sf_bep_bem_ml
         use_rc_f = ".true." if manifest.get("use_envelope_rc", True) else ".false."
         use_hvac_f = ".true." if manifest.get("use_analytical_hvac", False) else ".false."
         rc_v3_f = ".true." if manifest.get("rc_v3_bounds", False) else ".false."
+        uncap_hc_f = ".true." if manifest.get("uncapped_wall_hc", False) else ".false."
+        ac_lat_f = ".true." if manifest.get("use_ac_latent_exhaust", False) else ".false."
+        rc_v4_f = ".true." if manifest.get("rc_v4_bounds", False) else ".false."
+        rad2d_f = ".true." if manifest.get("use_2d_radiosity", False) else ".false."
+        imp_w_f = ".true." if manifest.get("implicit_wall_corrector", False) else ".false."
 
         f90_src = f"""! =============================================================================
 ! module_sf_bep_bem_ml.F90
@@ -2191,10 +2354,15 @@ module module_sf_bep_bem_ml
   integer,  parameter :: IN_DIM      = {in_dim}
   integer,  parameter :: RAW_OUT_DIM = {raw_out_dim}
   integer,  parameter :: RAW_ENV_DIM = 22
-  logical,  parameter :: USE_INDOOR_ODE      = {use_in_f}
-  logical,  parameter :: USE_ENVELOPE_RC     = {use_rc_f}
-  logical,  parameter :: USE_ANALYTICAL_HVAC = {use_hvac_f}
-  logical,  parameter :: RC_V3_BOUNDS        = {rc_v3_f}
+  logical,  parameter :: USE_INDOOR_ODE        = {use_in_f}
+  logical,  parameter :: USE_ENVELOPE_RC       = {use_rc_f}
+  logical,  parameter :: USE_ANALYTICAL_HVAC   = {use_hvac_f}
+  logical,  parameter :: RC_V3_BOUNDS          = {rc_v3_f}
+  logical,  parameter :: UNCAPPED_WALL_HC      = {uncap_hc_f}
+  logical,  parameter :: USE_AC_LATENT_EXHAUST = {ac_lat_f}
+  logical,  parameter :: RC_V4_BOUNDS          = {rc_v4_f}
+  logical,  parameter :: USE_2D_RADIOSITY      = {rad2d_f}
+  logical,  parameter :: IMPLICIT_WALL_CORR    = {imp_w_f}
   real(sp), parameter :: DELTA_SCALE = {dscale:.8f}_sp
   real(sp), parameter :: DT_URB      = {dt_val:.4f}_sp
   real(sp), parameter :: DZ_U        = {DZ_U:.4f}_sp
@@ -2259,6 +2427,37 @@ contains
     real(sp), intent(in) :: x
     cond_mult = exp(max(-1.0_sp, min(1.0_sp, x)))
   end function cond_mult
+
+  pure subroutine lw_radiosity_2d(tg_in, tr_in, tw_in, twin_in, glw, &
+                                  epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                                  street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                                  raw_rl, w_lw, rl_u, lw_g, lw_r, lw_w)
+    real(sp), intent(in)  :: tg_in, tr_in, tw_in, twin_in, glw
+    real(sp), intent(in)  :: epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw
+    real(sp), intent(in)  :: street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw
+    real(sp), intent(in)  :: raw_rl, w_lw(3)
+    real(sp), intent(out) :: rl_u, lw_g, lw_r, lw_w
+    real(sp) :: e_g, e_r, e_w, b_g_lw, b_w_lw, l_g, l_w, lw_g_b, lw_r_b, lw_w_b, lw_b_tot, rl_b, rl_l, lw_del
+
+    e_g = epsg * SIGMA_SB * (tg_in ** 4)
+    e_r = epsr * SIGMA_SB * (tr_in ** 4)
+    e_w = ((1.0_sp - pwin) * epsb * (tw_in ** 4) + pwin * 0.9_sp * (twin_in ** 4)) * SIGMA_SB
+    b_g_lw = psi_gs * glw + 2.0_sp * psi_gw * e_w
+    b_w_lw = psi_wg * glw + psi_wg * e_g + psi_ww * e_w
+    l_g = ((1.0_sp - rhow_lw * psi_ww) * b_g_lw + 2.0_sp * rhow_lw * psi_gw * b_w_lw) / det_lw
+    l_w = (rhog_lw * psi_wg * b_g_lw + b_w_lw) / det_lw
+    lw_g_b = street_f * (epsg * l_g - e_g)
+    lw_r_b = plan_f * (epsr * glw - e_r)
+    lw_w_b = wall_area_f * (emw_eff * l_w - e_w)
+    lw_b_tot = lw_g_b + lw_r_b + lw_w_b
+    rl_b = glw - lw_b_tot
+    rl_l = rl_b + 15.0_sp * tanh(raw_rl)
+    rl_u = 50.0_sp + 50.0_sp * softplus4((rl_l - 50.0_sp) / 50.0_sp)
+    lw_del = (glw - rl_u) - lw_b_tot
+    lw_g = lw_g_b + w_lw(1) * lw_del
+    lw_r = lw_r_b + w_lw(2) * lw_del
+    lw_w = lw_w_b + w_lw(3) * lw_del
+  end subroutine lw_radiosity_2d
 
   pure subroutine softmax_n(n_len, x, w)
     integer,  intent(in)  :: n_len
@@ -2416,12 +2615,18 @@ contains
     real(sp) :: ss_c(NZ_CANOPY), pb_c(NZ_CANOPY), ss_sh(NZ_CANOPY), vl_c(NZ_CANOPY), vol_wt(NZ_CANOPY)
     real(sp) :: u_c(NZ_CANOPY), v_c(NZ_CANOPY), pt_c(NZ_CANOPY), q_c(NZ_CANOPY), rho_c(NZ_CANOPY)
     real(sp) :: p_lvl(NZ_CANOPY), exner(NZ_CANOPY), m_tq(NZ_CANOPY), m_ac(NZ_CANOPY)
-    real(sp) :: bt_w(NZ_CANOPY), bt_r(NZ_CANOPY), bq_r(NZ_CANOPY), b_ac_arr(NZ_CANOPY)
+    real(sp) :: bt_w(NZ_CANOPY), bt_r(NZ_CANOPY), bq_r(NZ_CANOPY), b_ac_arr(NZ_CANOPY), bq_ac_arr(NZ_CANOPY)
     real(sp) :: raw_s(9), raw_i(RAW_OUT_DIM), env_i(RAW_ENV_DIM), sw_lgt(4), w_sw(4), w_lw(3)
     real(sp) :: hc_w_arr(NZ_CANOPY), hc_g_arr(NZ_CANOPY), wg_arr(NZ_CANOPY)
-    real(sp) :: bs, ws, plan_f, street_f, z0r, z0g, albr, albg, epsr, epsb, epsg, emiss, tglend, pwin, beta
+    real(sp) :: bs, ws, plan_f, street_f, z0r, z0g, albr, albb, albg, albr_c, albb_c, albg_c
+    real(sp) :: epsr, epsb, epsg, emiss, tglend, pwin, beta
     real(sp) :: capr, capb, capg, aksr, aksb, aksg, perflo, hsequip_sf, hsequip_m
-    real(sp) :: cop, sw_cond, ac_frac, targ, gap, ac_en, p_sfc, sw_tot, glw, rainbl
+    real(sp) :: cop, sw_cond, ac_frac, targ, gap, ac_en, p_sfc, swddir, swddif, sw_tot, glw, cos_z, rainbl
+    real(sp) :: albw_eff, emw_eff, rhog_lw, rhow_lw, h_can, z_max, ws_cl, r_can, diag_c
+    real(sp) :: psi_gs, psi_gw, psi_wg, psi_ww, r_sw, d_sw, psi_gs_sw, dz_r, psi_ws_sw, det_sw, det_lw
+    real(sp) :: tan_z, fg_base, fg_dir, s_g0, s_w0, i_g_sw, i_w_sw, m_sw_g, m_sw_w, f_win_in, m_sw_can
+    real(sp) :: sw_road_u, sw_roof_u, sw_win_tot_u, sw_wall_u, sw_win_u, rs_sum_u, sw_cap, sw_road, sw_roof, sw_wall
+    real(sp) :: lw0_g, lw0_r, lw0_w, lw_g, lw_r, lw_w
     real(sp) :: h_mean, pb_sum, pb_sum_cl, wall_area_f, aspect, ss_tot, pb_tot, pt_roof_eff, pt_wall_eff
     real(sp) :: t0_c, es0, qs0, q_def, spd0, spd4, spd14
     real(sp) :: t_rs_n, t_rd_n, t_fs_n, t_fd_n, t_ws_n, t_wi_n, t_win_n, t_in_n, q_in_n
@@ -2434,7 +2639,7 @@ contains
     real(sp) :: h_road_air, h_roof_air, h_wall_air, le_road_air, le_roof_air, h_surf, le_surf
     real(sp) :: w_sum, mean_bt, mean_bq, h_ac_out, c_ac_cool, q_cool_rm, g_heat, g_cool
     real(sp) :: c_ac_heat, c_ac_dehum, cm_ac, rs_abs, q_sw_in, t_eff_rad, rl_lin, rl_up, ts_urb, grdflx, lw_net_t
-    real(sp) :: q_ext_road, q_ext_roof, q_ext_wall
+    real(sp) :: q_ext_road, q_ext_roof, q_ext_wall, h_ext_w_s2, t_ws_nx
     real(sp) :: c_s_g, c_d_g, u_sd_g, u_dp_g, c_s_r, c_d_r, u_sd_r, u_in_r, c_s_w, c_d_w, u_sd_w, u_in_w
     real(sp) :: u_win_in, int_scale, gamma_f, vol_in, rho_in, c_in_urb, ql_in_urb
     real(sp) :: vent_r, k_vt, q_vt0, k_vq, m_v0, q_int_u, m_int_u
@@ -2565,6 +2770,9 @@ contains
       aksr       = max(x_static(i, {IDX_STATIC_AKSR + 1}), 0.05_sp)
       aksb       = max(x_static(i, {IDX_STATIC_AKSB + 1}), 0.05_sp)
       aksg       = max(x_static(i, {IDX_STATIC_AKSG + 1}), 0.05_sp)
+      albr_c     = max(0.01_sp, min(0.95_sp, x_static(i, {IDX_STATIC_ALBR + 1})))
+      albb_c     = max(0.01_sp, min(0.95_sp, x_static(i, {IDX_STATIC_ALBB + 1})))
+      albg_c     = max(0.01_sp, min(0.95_sp, x_static(i, {IDX_STATIC_ALBG + 1})))
       epsr       = max(0.5_sp, min(1.0_sp, x_static(i, {IDX_STATIC_EPSR + 1})))
       epsb       = max(0.5_sp, min(1.0_sp, x_static(i, {IDX_STATIC_EPSB + 1})))
       epsg       = max(0.5_sp, min(1.0_sp, x_static(i, {IDX_STATIC_EPSG + 1})))
@@ -2590,8 +2798,11 @@ contains
       q_c       = x_dyn(i, {SLICE_DYN_Q.start + 1}:{SLICE_DYN_Q.stop})
       rho_c     = max(x_dyn(i, {SLICE_DYN_RHO.start + 1}:{SLICE_DYN_RHO.stop}), 0.5_sp)
       p_sfc     = max(x_dyn(i, {IDX_DYN_P_SFC + 1}), 50000.0_sp)
-      sw_tot    = max(0.0_sp, x_dyn(i, {IDX_DYN_SWDDIR + 1}) + x_dyn(i, {IDX_DYN_SWDDIF + 1}))
+      swddir    = max(0.0_sp, x_dyn(i, {IDX_DYN_SWDDIR + 1}))
+      swddif    = max(0.0_sp, x_dyn(i, {IDX_DYN_SWDDIF + 1}))
+      sw_tot    = max(0.0_sp, swddir + swddif)
       glw       = x_dyn(i, {IDX_DYN_GLW + 1})
+      cos_z     = max(0.0_sp, min(1.0_sp, x_dyn(i, {IDX_DYN_COS_ZEN + 1})))
       hsequip_m = max(0.0_sp, x_dyn(i, {IDX_DYN_HSEQUIP + 1}))
       rainbl    = max(0.0_sp, x_dyn(i, {IDX_DYN_RAINBL + 1}))
 
@@ -2640,8 +2851,13 @@ contains
           hc_w = 5.678_sp * 0.53_sp * (max(v_fps, 0.1_sp) ** 0.78_sp)
           hc_g = 5.678_sp * 0.50_sp * (max(v_fps, 0.1_sp) ** 0.78_sp)
         end if
-        hc_w_arr(k) = min(hc_w, rho_c(k) * CP_U / DT_URB)
-        hc_g_arr(k) = min(hc_g, rho_c(k) * CP_U / DT_URB)
+        if (UNCAPPED_WALL_HC) then
+          hc_w_arr(k) = hc_w
+          hc_g_arr(k) = hc_g
+        else
+          hc_w_arr(k) = min(hc_w, rho_c(k) * CP_U / DT_URB)
+          hc_g_arr(k) = min(hc_g, rho_c(k) * CP_U / DT_URB)
+        end if
         wg_arr(k)   = 2.0_sp * pb_c(k) / (max(ws + bs, 1.0_sp) * vl_c(k) * rho_c(k) * CP_U)
         b_ac_arr(k) = softplus4(raw_i(2*NZ_CANOPY + k)) * y_std(2*NZ_CANOPY + k) * m_ac(k)
       end do
@@ -2670,34 +2886,111 @@ contains
         q_tgt_d = max(0.010_sp, q_in_n - 1.0e-6_sp * DT_URB)
       end if
 
-      if (sw_tot > 1.0e-6_sp) then
-        rs_abs = sw_tot * sigmoid(raw_i(3*NZ_CANOPY + 1))
-      else
-        rs_abs = 0.0_sp
-      end if
-
-      sw_lgt(1:3) = env_i(1:3)
-      sw_lgt(4)   = env_i(4) + log(max(pwin, 1.0e-4_sp))
-      call softmax_n(4, sw_lgt, w_sw)
-      call softmax_n(3, env_i(5:7), w_lw)
-      q_sw_in = w_sw(4) * rs_abs
-
       pb_sum_cl   = max(sum(pb_c), 0.2_sp)
       wall_area_f = max(2.0_sp * pb_sum_cl * DZ_U / max(ws + bs, 1.0_sp), 0.05_sp)
+      call softmax_n(3, env_i(5:7), w_lw)
 
-      if (RC_V3_BOUNDS) then
+      if (USE_2D_RADIOSITY) then
+        albw_eff = (1.0_sp - pwin) * albb_c + pwin * 0.1426_sp
+        emw_eff  = (1.0_sp - pwin) * epsb   + pwin * 0.9_sp
+        rhog_lw  = 1.0_sp - epsg
+        rhow_lw  = 1.0_sp - emw_eff
+
+        h_can  = pb_sum_cl * DZ_U
+        ws_cl  = max(ws, 1.0_sp)
+        r_can  = h_can / ws_cl
+        diag_c = sqrt(1.0_sp + r_can * r_can)
+        psi_gs = diag_c - r_can
+        psi_gw = 0.5_sp * (1.0_sp + r_can - diag_c)
+        psi_wg = psi_gw / r_can
+        psi_ww = max(0.0_sp, 1.0_sp - 2.0_sp * psi_wg)
+
+        z_max = 0.0_sp
+        do k = 1, NZ_CANOPY
+          if (pb_c(k) > 0.0_sp) z_max = z_max + DZ_U
+        end do
+        z_max     = max(max(z_max, 1.0_sp), h_can)
+        r_sw      = (z_max + 10.0_sp) / ws_cl
+        d_sw      = sqrt(1.0_sp + r_sw * r_sw)
+        psi_gs_sw = d_sw - r_sw
+        dz_r      = (z_max + 10.0_sp - h_can) / ws_cl
+        psi_ws_sw = max(0.0_sp, (r_can + sqrt(1.0_sp + dz_r * dz_r) - d_sw) / (2.0_sp * r_can))
+
+        det_sw = max((1.0_sp - albw_eff * psi_ww) - 2.0_sp * albg_c * albw_eff * psi_gw * psi_wg, 1.0e-4_sp)
+        det_lw = max((1.0_sp - rhow_lw  * psi_ww) - 2.0_sp * rhog_lw * rhow_lw * psi_gw * psi_wg, 1.0e-4_sp)
+
+        if (sw_tot > 1.0e-6_sp) then
+          tan_z   = sqrt(max(0.0_sp, 1.0_sp - cos_z * cos_z)) / max(cos_z, 0.05_sp)
+          fg_base = max(0.0_sp, min(1.0_sp, 1.0_sp - 0.63661977_sp * r_can * tan_z))
+          fg_dir  = max(0.0_sp, min(1.0_sp, fg_base + 0.15_sp * tanh(env_i(1))))
+          s_g0    = fg_dir * swddir + psi_gs_sw * swddif
+          s_w0    = ((1.0_sp - fg_dir) / (2.0_sp * r_can)) * swddir + psi_ws_sw * swddif
+          i_g_sw  = ((1.0_sp - albw_eff * psi_ww) * s_g0 + 2.0_sp * albw_eff * psi_gw * s_w0) / det_sw
+          i_w_sw  = (albg_c * psi_wg * s_g0 + s_w0) / det_sw
+
+          m_sw_g   = 1.0_sp + 0.04_sp * tanh(env_i(2))
+          m_sw_w   = 1.0_sp + 0.04_sp * tanh(env_i(3))
+          f_win_in = 0.55_sp + 0.45_sp * sigmoid(env_i(4))
+          m_sw_can = 1.0_sp + 0.04_sp * tanh(raw_i(3*NZ_CANOPY + 1))
+
+          sw_road_u    = street_f * (1.0_sp - albg_c) * i_g_sw * m_sw_g * m_sw_can
+          sw_roof_u    = plan_f * (1.0_sp - albr_c) * sw_tot
+          sw_win_tot_u = wall_area_f * pwin * (1.0_sp - 0.1426_sp) * i_w_sw * m_sw_can
+          sw_wall_u    = wall_area_f * (1.0_sp - pwin) * (1.0_sp - albb_c) * i_w_sw * m_sw_w * m_sw_can &
+                         + (1.0_sp - f_win_in) * sw_win_tot_u
+          sw_win_u     = f_win_in * sw_win_tot_u
+          rs_sum_u  = sw_road_u + sw_roof_u + sw_wall_u + sw_win_u
+          sw_cap    = min(1.0_sp, sw_tot / max(rs_sum_u, 1.0e-6_sp))
+
+          sw_road = sw_road_u * sw_cap
+          sw_roof = sw_roof_u * sw_cap
+          sw_wall = sw_wall_u * sw_cap
+          q_sw_in = sw_win_u  * sw_cap
+          rs_abs  = sw_road + sw_roof + sw_wall + q_sw_in
+        else
+          sw_road = 0.0_sp
+          sw_roof = 0.0_sp
+          sw_wall = 0.0_sp
+          q_sw_in = 0.0_sp
+          rs_abs  = 0.0_sp
+        end if
+      else
+        if (sw_tot > 1.0e-6_sp) then
+          rs_abs = sw_tot * sigmoid(raw_i(3*NZ_CANOPY + 1))
+        else
+          rs_abs = 0.0_sp
+        end if
+        sw_lgt(1:3) = env_i(1:3)
+        sw_lgt(4)   = env_i(4) + log(max(pwin, 1.0e-4_sp))
+        call softmax_n(4, sw_lgt, w_sw)
+        sw_road = w_sw(1) * rs_abs
+        sw_roof = w_sw(2) * rs_abs
+        sw_wall = w_sw(3) * rs_abs
+        q_sw_in = w_sw(4) * rs_abs
+      end if
+
+      if (RC_V3_BOUNDS .or. RC_V4_BOUNDS) then
         c_s_g  = max(street_f * capg * (0.015_sp * cap_mult(env_i(8))),  1.5e3_sp)
         c_d_g  = max(street_f * capg * (0.50_sp  * cap_mult(env_i(9))),  1.0e4_sp)
         u_sd_g = street_f * aksg * (8.0_sp * cond_mult(env_i(10)))
-        u_dp_g = street_f * aksg * (4.0_sp * cond_mult(env_i(11)))
+        if (RC_V4_BOUNDS) then
+          u_dp_g = street_f * aksg * (4.0_sp * exp(max(-1.5_sp, min(2.0_sp, env_i(11)))))
+        else
+          u_dp_g = street_f * aksg * (4.0_sp * cond_mult(env_i(11)))
+        end if
 
         c_s_r  = max(plan_f * capr * (0.015_sp * cap_mult(env_i(12))), 1.5e3_sp)
         c_d_r  = max(plan_f * capr * (0.25_sp  * cap_mult(env_i(13))), 1.0e4_sp)
         u_sd_r = plan_f * aksr * (8.0_sp * cond_mult(env_i(14)))
         u_in_r = plan_f * (3.0_sp * cond_mult(env_i(15)))
 
-        c_s_w  = max(wall_area_f * capb * (0.040_sp * cap_mult(env_i(16))), 1.5e3_sp)
-        c_d_w  = max(wall_area_f * capb * (0.22_sp  * cap_mult(env_i(17))), 1.0e4_sp)
+        if (IMPLICIT_WALL_CORR) then
+          c_s_w  = max(wall_area_f * capb * (0.015_sp * cap_mult(env_i(16))), 1.5e3_sp)
+          c_d_w  = max(wall_area_f * capb * (0.15_sp  * cap_mult(env_i(17))), 1.0e4_sp)
+        else
+          c_s_w  = max(wall_area_f * capb * (0.040_sp * cap_mult(env_i(16))), 1.5e3_sp)
+          c_d_w  = max(wall_area_f * capb * (0.22_sp  * cap_mult(env_i(17))), 1.0e4_sp)
+        end if
         u_sd_w = wall_area_f * aksb * (8.0_sp * cond_mult(env_i(18)))
         u_in_w = wall_area_f * (3.0_sp * cond_mult(env_i(19)))
 
@@ -2771,7 +3064,11 @@ contains
           bt_w0_k = wg_arr(k) * ((1.0_sp - pwin) * hc_w_arr(k) * (t_ws_n / exner(k) - pt_c(k)) &
                     + pwin * hc_g_arr(k) * (t_win_n / exner(k) - pt_c(k)))
           h_w0_a    = h_w0_a + bt_w0_k * m_tq(k) * vol_wt(k) * CP_U
-          hc_wl_tot = hc_wl_tot + (1.0_sp - pwin) * wg_arr(k) * rho_c(k) * CP_U * m_tq(k) * vl_c(k) * hc_w_arr(k) / exner(k)
+          if (IMPLICIT_WALL_CORR) then
+            hc_wl_tot = hc_wl_tot + (1.0_sp - pwin) * wg_arr(k) * vol_wt(k) * CP_U * m_tq(k) * hc_w_arr(k) / exner(k)
+          else
+            hc_wl_tot = hc_wl_tot + (1.0_sp - pwin) * wg_arr(k) * rho_c(k) * CP_U * m_tq(k) * vl_c(k) * hc_w_arr(k) / exner(k)
+          end if
 
           call louis_flux_hc(z0r, u_c(k), v_c(k), pt_c(k), t_fs_n / exner(k), q_c(k), rho_c(k), p_lvl(k), &
                              sf_r, lf_rp, hc_0, dqv_0)
@@ -2794,14 +3091,24 @@ contains
         h_ext_r = hc_rf_tot + plan_f * 4.0_sp * epsr * SIGMA_SB * (t_fs_n ** 3)
         h_ext_w = hc_wl_tot + wall_area_f * 4.0_sp * epsb * SIGMA_SB * (t_ws_n ** 3)
 
-        t_ef0 = street_f * t_rs_n + plan_f * (0.5_sp * t_fs_n + 0.5_sp * t_ws_n)
-        rl_l0 = emiss * SIGMA_SB * (t_ef0 ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
-        rl_u0 = 50.0_sp + 50.0_sp * softplus4((rl_l0 - 50.0_sp) / 50.0_sp)
-        lw_n0 = glw - rl_u0
+        if (USE_2D_RADIOSITY) then
+          call lw_radiosity_2d(t_rs_n, t_fs_n, t_ws_n, t_win_n, glw, &
+                               epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                               street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                               raw_i(3*NZ_CANOPY + 2), w_lw, rl_u0, lw0_g, lw0_r, lw0_w)
+        else
+          t_ef0 = street_f * t_rs_n + plan_f * (0.5_sp * t_fs_n + 0.5_sp * t_ws_n)
+          rl_l0 = emiss * SIGMA_SB * (t_ef0 ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
+          rl_u0 = 50.0_sp + 50.0_sp * softplus4((rl_l0 - 50.0_sp) / 50.0_sp)
+          lw_n0 = glw - rl_u0
+          lw0_g = w_lw(1) * lw_n0
+          lw0_r = w_lw(2) * lw_n0
+          lw0_w = w_lw(3) * lw_n0
+        end if
 
-        q0_g = w_sw(1) * rs_abs + w_lw(1) * lw_n0 - h_g0_a - le_g0_a
-        q0_r = w_sw(2) * rs_abs + w_lw(2) * lw_n0 - h_r0_a - le_r0_a
-        q0_w = w_sw(3) * rs_abs + w_lw(3) * lw_n0 - h_w0_a
+        q0_g = sw_road + lw0_g - h_g0_a - le_g0_a
+        q0_r = sw_roof + lw0_r - h_r0_a - le_r0_a
+        q0_w = sw_wall + lw0_w - h_w0_a
 
         call solve_rc_2node_delta(t_rs_n, t_rd_n, tglend, q0_g, c_s_g, c_d_g, u_sd_g, u_dp_g, h_ext_g, &
                                   dx_rs_p, dummy1, dummy2, dummy3, s_fs_p)
@@ -2871,23 +3178,39 @@ contains
       h_surf      = h_road_air + h_roof_air + h_wall_air
       le_surf     = le_road_air + le_roof_air
 
-      t_eff_rad = street_f * t_road_fl + plan_f * (0.5_sp * t_roof_fl + 0.5_sp * t_wall_fl)
-      rl_lin    = emiss * SIGMA_SB * (t_eff_rad ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
-      rl_up     = 50.0_sp + 50.0_sp * softplus4((rl_lin - 50.0_sp) / 50.0_sp)
-      ts_urb    = (rl_up / (emiss * SIGMA_SB)) ** 0.25_sp
-      grdflx    = rs_abs + glw - rl_up - h_surf - le_surf
+      if (USE_2D_RADIOSITY) then
+        call lw_radiosity_2d(t_road_fl, t_roof_fl, t_wall_fl, t_win_n, glw, &
+                             epsg, epsr, epsb, pwin, emw_eff, rhog_lw, rhow_lw, &
+                             street_f, plan_f, wall_area_f, psi_gs, psi_gw, psi_wg, psi_ww, det_lw, &
+                             raw_i(3*NZ_CANOPY + 2), w_lw, rl_up, lw_g, lw_r, lw_w)
+      else
+        t_eff_rad = street_f * t_road_fl + plan_f * (0.5_sp * t_roof_fl + 0.5_sp * t_wall_fl)
+        rl_lin    = emiss * SIGMA_SB * (t_eff_rad ** 4) + raw_i(3*NZ_CANOPY + 2) * 50.0_sp
+        rl_up     = 50.0_sp + 50.0_sp * softplus4((rl_lin - 50.0_sp) / 50.0_sp)
+        lw_net_t  = glw - rl_up
+        lw_g      = w_lw(1) * lw_net_t
+        lw_r      = w_lw(2) * lw_net_t
+        lw_w      = w_lw(3) * lw_net_t
+      end if
+      ts_urb = (rl_up / (emiss * SIGMA_SB)) ** 0.25_sp
+      grdflx = rs_abs + glw - rl_up - h_surf - le_surf
 
       ! Conserving Corrector: Exact D1 + D2 + D3 First-Law Conservation
-      lw_net_t   = glw - rl_up
-      q_ext_road = w_sw(1) * rs_abs + w_lw(1) * lw_net_t - h_road_air - le_road_air
-      q_ext_roof = w_sw(2) * rs_abs + w_lw(2) * lw_net_t - h_roof_air - le_roof_air
-      q_ext_wall = w_sw(3) * rs_abs + w_lw(3) * lw_net_t - h_wall_air
+      q_ext_road = sw_road + lw_g - h_road_air - le_road_air
+      q_ext_roof = sw_roof + lw_r - h_roof_air - le_roof_air
+      if (IMPLICIT_WALL_CORR .and. USE_ENVELOPE_RC) then
+        q_ext_wall = sw_wall + lw_w - h_w0_a
+        h_ext_w_s2 = hc_wl_tot
+      else
+        q_ext_wall = sw_wall + lw_w - h_wall_air
+        h_ext_w_s2 = 0.0_sp
+      end if
 
       call solve_rc_2node_delta(t_rs_n, t_rd_n, tglend, q_ext_road, c_s_g, c_d_g, u_sd_g, u_dp_g, 0.0_sp, &
                                 dx_rs, dx_rd, dummy1, dummy2, dummy3)
       call solve_rc_2node_delta(t_fs_n, t_fd_n, t_in_n, q_ext_roof, c_s_r, c_d_r, u_sd_r, u_in_r, 0.0_sp, &
                                 dx_fs0, dx_fd0, s_fs, s_fd, u_eff_r)
-      call solve_rc_2node_delta(t_ws_n, t_wi_n, t_in_n, q_ext_wall, c_s_w, c_d_w, u_sd_w, u_in_w, 0.0_sp, &
+      call solve_rc_2node_delta(t_ws_n, t_wi_n, t_in_n, q_ext_wall, c_s_w, c_d_w, u_sd_w, u_in_w, h_ext_w_s2, &
                                 dx_ws0, dx_wd0, s_ws, s_wd, u_eff_w)
 
       q_env0 = u_in_r * ((t_fd_n + dx_fd0) - t_in_n) + u_in_w * ((t_wi_n + dx_wd0) - t_in_n) &
@@ -2915,7 +3238,11 @@ contains
           c_ac_dehum = m_dehum / cop
           c_ac_heat  = q_heat_rm / cop
           cm_ac      = c_ac_cool + c_ac_dehum + c_ac_heat
-          h_ac_out   = q_cool_rm + c_ac_cool
+          if (USE_AC_LATENT_EXHAUST) then
+            h_ac_out = q_cool_rm + c_ac_cool + c_ac_dehum
+          else
+            h_ac_out = q_cool_rm + c_ac_cool
+          end if
 
           do k = 1, NZ_CANOPY
             if (pb_c(k) > 0.0_sp) then
@@ -2933,14 +3260,21 @@ contains
           w_ac_sum = max(w_ac_sum, 1.0e-8_sp)
           do k = 1, NZ_CANOPY
             b_ac_arr(k) = ((w_ac(k) / w_ac_sum) * h_ac_out) / (vol_wt(k) * CP_U) * m_ac(k)
+            if (USE_AC_LATENT_EXHAUST) then
+              bq_ac_arr(k) = ((w_ac(k) / w_ac_sum) * m_dehum) / (vol_wt(k) * LATENT) * m_ac(k)
+            else
+              bq_ac_arr(k) = 0.0_sp
+            end if
           end do
         else
           dx_in = (DT_URB * (q_env0 + q_vt0 + q_sw_in + q_int_u - q_cool_rm + q_heat_rm)) / c_in_eff
           dq_in = (DT_URB * (m_v0 + m_int_u - m_dehum)) / ql_in_eff
+          bq_ac_arr = 0.0_sp
         end if
       else
         dx_in = raw_s(8)
         dq_in = raw_s(9)
+        bq_ac_arr = 0.0_sp
         if (USE_ANALYTICAL_HVAC) then
           cm_ac = 0.0_sp
           b_ac_arr = 0.0_sp
@@ -2962,7 +3296,8 @@ contains
       h_state(i, 2)  = max(150.0_sp, min(450.0_sp, t_rd_n + dx_rd))
       h_state(i, 3)  = max(150.0_sp, min(450.0_sp, t_fs_n + dx_fs))
       h_state(i, 4)  = max(150.0_sp, min(450.0_sp, t_fd_n + dx_fd))
-      h_state(i, 5)  = max(150.0_sp, min(450.0_sp, t_ws_n + dx_ws))
+      t_ws_nx        = max(150.0_sp, min(450.0_sp, t_ws_n + dx_ws))
+      h_state(i, 5)  = t_ws_nx
       h_state(i, 6)  = max(150.0_sp, min(450.0_sp, t_wi_n + dx_wd))
       h_state(i, 7)  = t_win_n
       t_in_nx        = max(150.0_sp, min(450.0_sp, t_in_n + dx_in))
@@ -2972,6 +3307,16 @@ contains
       h_state(i, 10) = dg_n
       h_state(i, 11) = dgr_n
 
+      if (IMPLICIT_WALL_CORR .and. USE_ENVELOPE_RC) then
+        do k = 1, NZ_CANOPY
+          bt_w(k) = wg_arr(k) * ((1.0_sp - pwin) * hc_w_arr(k) * (t_ws_nx / exner(k) - pt_c(k)) &
+                    + pwin * hc_g_arr(k) * (t_win_n / exner(k) - pt_c(k)))
+        end do
+        h_wall_air = sum(bt_w * m_tq * vol_wt * CP_U)
+        h_surf     = h_road_air + h_roof_air + h_wall_air
+        grdflx     = rs_abs + glw - rl_up - h_surf - le_surf
+      end if
+
       do k = 1, NZ_CANOPY
         vent_r = 0.5_sp * pb_c(k) * plan_f * (1.0_sp - beta) / (3600.0_sp * vl_c(k))
         bt_v = -vent_r * (pt_c(k) * exner(k) - t_in_nx)
@@ -2979,12 +3324,12 @@ contains
         if (k == 1) then
           y_out(i, k) = (bt_w(k) + bt_r(k) + bt_g + bt_v + b_ac_arr(k) &
                         + m_tq(k) * (raw_i(k) * y_std(k) - mean_bt)) * m_tq(k)
-          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_g + bq_v &
+          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_g + bq_v + bq_ac_arr(k) &
                         + m_tq(k) * (raw_i(NZ_CANOPY + k) * y_std(NZ_CANOPY + k) - mean_bq)) * m_tq(k)
         else
           y_out(i, k) = (bt_w(k) + bt_r(k) + bt_v + b_ac_arr(k) &
                         + m_tq(k) * (raw_i(k) * y_std(k) - mean_bt)) * m_tq(k)
-          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_v &
+          y_out(i, NZ_CANOPY + k) = (bq_r(k) + bq_v + bq_ac_arr(k) &
                         + m_tq(k) * (raw_i(NZ_CANOPY + k) * y_std(NZ_CANOPY + k) - mean_bq)) * m_tq(k)
         end if
         y_out(i, 2*NZ_CANOPY + k) = b_ac_arr(k)

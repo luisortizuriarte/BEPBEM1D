@@ -209,9 +209,11 @@ def audit_internal_params_and_residuals(model, scaler, npz_path):
     ]
 
     rc_v3 = bool(getattr(model, "rc_v3_bounds", False))
-    cap_lim = 1.5 if rc_v3 else 2.0
-    pos_lim = 1.0 if rc_v3 else 2.5
-    d_cap_lim = 1.5 if rc_v3 else 2.5
+    rc_v4 = bool(getattr(model, "rc_v4_bounds", False))
+    use_v3_like = rc_v3 or rc_v4
+    cap_lim = 1.5 if use_v3_like else 2.0
+    pos_lim = 1.0 if use_v3_like else 2.5
+    d_cap_lim = 1.5 if use_v3_like else 2.5
     cap_names = {"c_d_road", "c_d_roof", "c_d_wall"}
 
     clamp_report = {}
@@ -225,12 +227,18 @@ def audit_internal_params_and_residuals(model, scaler, npz_path):
         }
     for idx, name in zip(pos_idx, pos_names):
         v = env_arr[:, idx]
-        lim = d_cap_lim if name in cap_names else pos_lim
+        if rc_v4 and name == "u_deep_road":
+            lo_lim, hi_lim = -1.5, 2.0
+            pct_cl = 100.0 * float(np.mean((v <= lo_lim + 0.05) | (v >= hi_lim - 0.05)))
+        else:
+            lim = d_cap_lim if name in cap_names else pos_lim
+            lo_lim, hi_lim = -lim, lim
+            pct_cl = 100.0 * float(np.mean(np.abs(v) >= (lim - 0.05)))
         clamp_report[name] = {
-            "pct_clamped": round(100.0 * float(np.mean(np.abs(v) >= (lim - 0.05))), 2),
-            "mult_p50": round(float(np.exp(np.clip(np.median(v), -lim, lim))), 3),
-            "mult_p05": round(float(np.exp(np.clip(np.percentile(v, 5), -lim, lim))), 3),
-            "mult_p95": round(float(np.exp(np.clip(np.percentile(v, 95), -lim, lim))), 3),
+            "pct_clamped": round(pct_cl, 2),
+            "mult_p50": round(float(np.exp(np.clip(np.median(v), lo_lim, hi_lim))), 3),
+            "mult_p05": round(float(np.exp(np.clip(np.percentile(v, 5), lo_lim, hi_lim))), 3),
+            "mult_p95": round(float(np.exp(np.clip(np.percentile(v, 95), lo_lim, hi_lim))), 3),
         }
 
     return {

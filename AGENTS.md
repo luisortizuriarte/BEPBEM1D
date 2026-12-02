@@ -8,28 +8,25 @@ This file provides persistent, cross-machine project context for Antigravity and
 
 **BEPBEM1D** is a standalone 1D offline Python implementation of WRF v4.8.0 **BEP-BEM** urban canopy physics paired with a **First-Law energy-conserving physics-hybrid ML emulator** that compiles to zero-dependency **Pure-Fortran 90** (`fortran/module_sf_bep_bem_ml.F90`) for drop-in WRF coupling.
 
-- **Active SOTA Architecture:** `conserving_physics_hybrid_v3` (`ConservingPhysicsHybridModel`, 68,396 params)
-- **Active Promoted Run:** `20261127_005103_conserving_v3_opt1_3` (promoted to `fortran/`, tracked in `fortran/ACTIVE_EXPORT.json`)
-- **Active Benchmark Dataset:** `experiments/datasets/dataset_large_consistent.npz` (200 eps × 5 d, Phase-0 consistent physics core, 35% coupled-PBL episodes, 7 weather regimes × LCZ 1–10 + 190 continuous morphologies; 140/30/30 split)
-- **Key Verified Metrics (`v3`):**
-  - **Open-loop (30 eps × 5 d):** Norm RMSE `0.3721`, $H_{\text{can}}$ `26.51 W/m²`, $H_{\text{ac}}$ `12.97 W/m²` ($R^2 = 0.856$), $C_{\text{AC}}$ `2.77 W/m²` ($R^2 = 0.825$), $T_{s,\text{urb}}$ `1.283 K`.
-  - **Exact Conservation:** Canopy EB RMSE `1.64e-5 W/m²` (float32 floor), COP violations `0.0%`, Stefan–Boltzmann `2.22e-5 K`.
-  - **Closed-loop 7-day `PBLColumn1D` (LCZ 2 Heatwave):** $\theta_0$ RMSE `0.170 K` (#1 overall), $T_{s,\text{urb}}$ `0.448 K` (night `0.215 K`), Cum. AC bias `-1.99%`.
-  - **Faithfulness & OOD Audit:** Winter Cold Snap (`LCZ 2`) $\theta_0 = 0.081\text{ K}$ / HVAC bias `-2.69%`; Compact High-Rise Heatwave (`LCZ 1`) $\theta_0 = 0.353\text{ K}$; OOD `+5 K` Heatwave $\theta_0 = 0.107\text{ K}$ / AC bias `-0.13%`; `c_s_wall` clamping `0.54%`; `db_t_res` share `7.10%`.
-  - **Fortran 90 Parity:** PyTorch vs. float32 binary mirror `PASS` (`step-0: 2.68e-5`, `32-step: 5.52e-4`, `state: 6.10e-5 K`). Loop-2 stale `ac_frac` bug fixed in commit `d62a671`.
+- **Active SOTA Architecture:** `conserving_physics_hybrid_v4` (`ConservingPhysicsHybridModel`, 68,396 params)
+- **Active Promoted Run:** `20261201_204807_conserving_v4_final` (promoted to `fortran/`, tracked in `fortran/ACTIVE_EXPORT.json`)
+- **Active Benchmark Dataset:** `experiments/datasets/dataset_large_v4_wrfcompat.npz` (240 eps × 5 d, WRF-compatible uncapped wall/win `hc` + `icBEP` `z_max + 10 m` diffuse SW + semi-implicit indoor ODE, 35% coupled-PBL episodes, 7 weather regimes × LCZ 1–10 + 230 continuous morphologies; 168/36/36 split)
+- **Key Verified Metrics (`v4`):**
+  - **Open-loop (36 eps × 5 d):** Norm RMSE `0.2869` (vs. `0.3721` in `v3`), $T_{s,\text{urb}}$ `0.822 K` (night `0.898 K`, vs. `1.283 K` in `v3`), $G_{\text{urb}}$ `39.30 W/m²`, $T_{\text{in}}$ `3.659 K`.
+  - **Exact Conservation:** Canopy EB RMSE `0.00 W/m²` (float32 floor, including exact AC latent recovery `le_ac = (COP+1)*cm_ac - h_ac`), COP violations `0.0%`, Stefan–Boltzmann exact.
+  - **Closed-loop 7-day `PBLColumn1D` (LCZ 2 Heatwave):** $\theta_0$ RMSE `0.059 K` (#1 overall, vs. `0.170 K` in `v3`), bias `-0.010 K`, PBL $\theta(z)$ `0.053 K`, $T_{s,\text{urb}}$ `0.473 K`, Cum. AC bias `-1.74%`.
+  - **Faithfulness & OOD Audit:** Cool Road counterfactual sign **FIXED** (`+1.62` vs. `+0.67 W/m²` truth; was `-1.11` in `v3`); Thermostat `+2 K` `-2.82` vs. `-2.86 W/m²`; `u_deep_road` clamping `0.22%` (was `14.2%`); OOD `+5 K` Heatwave $\theta_0 = 0.070\text{ K}$ (bias `+0.004 K`); LCZ 6 Dry Arid $\theta_0 = 0.270\text{ K}$ (was `0.516 K`); Winter Cold Snap (`LCZ 2`) $\theta_0 = 0.093\text{ K}$ / $T_s = 0.164\text{ K}$.
+  - **8-Day NYC Verification vs. Compiled WRF (`dt = 1.6 s`):** Massive `2×–12×` energy-balance bias & RMSE cuts across `LCZ 1`, `LCZ 2`, and `LCZ 6` (e.g., `LCZ 6` `HFX` bias `-10.06 → -0.82 W/m²`, night `-3.09 → -0.28`, `CM_AC` `+0.74 → -0.07`, night `LH` `-1.14 → +0.30`; `LCZ 1` `GRDFLX` `-22.18 → -3.81`, `HFX` `-7.30 → -0.81`, `LH` `-1.61 → +0.40 W/m²`).
+  - **Native Compiled Fortran 90 (`gfortran 12.3 -O3`):** `PARITY PASSED!` (`step-0: 6.53e-5`, `32-step: 2.04e-4`), **`9.83 μs/col`** at `N_urb = 10,000` (`0.1017 Mcol/s`).
 
 ---
 
-## 2. Active HPC Priorities & Planned `v4` Roadmap
+## 2. Active HPC Priorities & Next Steps
 
-1. **Native Compiled Fortran Parity & Speed Benchmarking (Immediate on HPC):**
-   - Run `cd fortran && make clean && make` (supports `FC=gfortran`, `FC=ifx`, `FC=ifort`, `FC=ftn`) to verify `PARITY PASSED!` and record native compiled `us/col` at `N_urb = 10,000`.
-   - Benchmark **true compiled Fortran-vs-Fortran speedup** against WRF v4.8.0 `module_sf_bep_bem.F` (note: previously reported `459×` at `8.58 μs/col` is against Python `BepBem1DModel`, not compiled WRF Fortran).
-2. **3D WRF v4.8.0 Integration & Twin Experiment:**
-   - Follow `fortran/WRF_INTEGRATION_GUIDE.md` to wire `module_sf_bep_bem_ml.F90` with the `use_bep_bem_ml` namelist toggle and run a 48–72 h twin comparison (`0` vs `1`).
-3. **Planned `v4` Physics-Hybrid Refinements (when ready to iterate):**
-   - **Option 2 — Lightweight 2D Canyon Radiosity:** Fixes the remaining `Cool Road` counterfactual sign error (`v3` predicts `-1.11 W/m²` $\Delta C_{\text{AC}}$ vs. `+0.92 W/m²` truth because bright roads bounce extra solar radiation onto walls/windows).
-   - **Dry-Heatwave Latent Ventilation Cancellation:** In dry heatwave closed-loop timeseries, `BEP-BEM (Truth)` sits at `LE_can ≈ 0 W/m²` (ventilation drying cancels AC dehumidification exhaust), whereas `v3` shows a small negative offset (`~ -25 W/m²` in `LCZ 1`, `~ -3 W/m²` in `LCZ 6`).
+1. **Re-run 3D WRF v4.7.1 NYC Twin Experiment with Promoted `v4`:**
+   - Copy updated `fortran/module_sf_bep_bem_ml.F90` and `fortran/bep_bem_ml_weights.bin` into `$WRF_DIR/phys/` and `$WRF_DIR/run/`, recompile WRF, and run the 16-day 500 m NYC twin comparison against `nyc_twin_baseline` using our 6-figure full-diurnal energy-balance + weather-variable evaluation suite.
+2. **Future `v5` / Physics Extensions (when ready):**
+   - Investigate `LCZ 1` extreme heatwave `PBLColumn1D` (`-0.69 K`) and `c_s_wall` lower-bound clamping (`36.7%`) under uncapped `hc_wall` (e.g., implicit Stage-2 wall corrector so thinner wall skins remain unconditionally stable).
    - **Optional WRF v4.8.0 Physics Extensions:** Rooftop PV panels and vegetated green roofs remain unimplemented.
 
 ---
@@ -58,3 +55,11 @@ This file provides persistent, cross-machine project context for Antigravity and
    - Remember that `*.bin`, `*.pt`, `*.npz`, and `*.tar.gz` are intentionally gitignored; transfer binary artifacts via `scp`/`rsync` when syncing across machines.
 4. **Honest Reporting:**
    - Never cite Python-vs-Python emulator speedup as compiled WRF Fortran-vs-Fortran speedup; always state which baseline was timed.
+5. **3D WRF Twin Evaluation Standard (Full Diurnal Cycle × Energy Fluxes + Weather Variables):**
+   - Always evaluate the **entire diurnal cycle** (daytime + nighttime, including relative magnitude of persistent biases against small nighttime fluxes) for **both complete surface energy balance components** (`SW_net`, `LW_net`, `R_net`, `HFX`, `LH`, `GRDFLX`, plus AC energy where available) **and coupled weather variables** (`T2`, `Q2`, `PBLH`, 10 m wind speed, 10 m wind direction).
+   - Required standard figure suite for multi-day 3D WRF twin evaluations:
+     1. **Daily Max & Daily Min Energy Flux Maps** (`Baseline | ML | Difference (ML − Base) | Per-Pixel Temporal RMSE`) for all surface energy balance components.
+     2. **Daily Max & Daily Min Weather Variable Maps** (`T2`, `Q2`, `PBLH`, `WSPD10`, `WDIR10`; `Baseline | ML | Difference | RMSE`).
+     3. **Diurnal Cycle of Heat Fluxes** for `All Urban` + 3 representative LCZ classes (e.g., `LCZ 1`, `LCZ 2`, `LCZ 6`).
+     4. **Diurnal Cycle of Weather Variables** for `All Urban` + 3 representative LCZ classes.
+   - **Map conventions:** Always **mask out ocean/water pixels** (`LANDMASK == 0` / `XLAND > 1.5`) and **omit lat/lon axis ticks**. Keep local WRF evaluation/catalog scripts gitignored (`examples/eval_*.py`, `examples/catalog_wrf_twin_runs.py`).

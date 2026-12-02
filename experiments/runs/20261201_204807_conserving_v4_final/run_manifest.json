@@ -1,0 +1,129 @@
+{
+  "run_id": "20261201_204807_conserving_v4_final",
+  "tag": "conserving_v4_final",
+  "timestamp_utc": "2026-12-01T20:48:07Z",
+  "notes": "Final v4: WRF-compat uncapped wall/win hc + exact flat-roof SW + z_max+10m 2D SW/LW radiosity (decoupled window indoor gain) + stabilized c_s_wall(0.040) + widened u_deep_road + AC latent exhaust bq_ac + nighttime/relative balanced loss.",
+  "winner": "ConservingPhysicsHybridModel",
+  "total_wall_seconds": 1282.31,
+  "provenance": {
+    "git_sha": "3617f0655e",
+    "git_branch": "main",
+    "git_dirty": true,
+    "python_version": "3.13.18",
+    "torch_version": "2.14.1",
+    "numpy_version": "2.5.5",
+    "sklearn_version": "1.9.1",
+    "platform": "Linux-4.18.0-553.187.1.el8_10.x86_64-x86_64-with-glibc2.28",
+    "cpu_count": 64,
+    "schema_version": "v1_nz15_s61_d86_o52_st11"
+  },
+  "dataset": {
+    "dataset_id": "dataset_large_v4_wrfcompat",
+    "sha256_12": "02b6334af08d",
+    "path": "experiments/datasets/dataset_large_v4_wrfcompat.npz",
+    "splits": {
+      "train": 168,
+      "val": 36,
+      "test": 36
+    },
+    "n_days": 5.0
+  },
+  "config": {
+    "mode": "large_coupled",
+    "n_episodes": 200,
+    "n_days": 5,
+    "spinup_days": 1.5,
+    "coupled_fraction": 0.35,
+    "mlp_epochs": 45,
+    "gru_stages": [
+      {
+        "seq_len": 16,
+        "epochs": 24,
+        "steps_per_epoch": 24,
+        "lr": 0.0025,
+        "noise": 0.0
+      },
+      {
+        "seq_len": 48,
+        "epochs": 24,
+        "steps_per_epoch": 20,
+        "lr": 0.0012,
+        "noise": 0.015
+      },
+      {
+        "seq_len": 144,
+        "epochs": 18,
+        "steps_per_epoch": 16,
+        "lr": 0.0005,
+        "noise": 0.025
+      }
+    ],
+    "hgb_iter": 70,
+    "hgb_samples": 50000,
+    "pbl_days": 7,
+    "seed": 42,
+    "models_mode": "conserving"
+  },
+  "models": {
+    "ConservingPhysicsHybridModel": {
+      "arch_type": "conserving_physics_hybrid",
+      "arch_version": "conserving_physics_hybrid_v4",
+      "n_params": 68396,
+      "init_kwargs": {
+        "hidden_dim": 128,
+        "delta_scale": 0.2,
+        "dt": 300.0,
+        "use_indoor_ode": true,
+        "use_envelope_rc": true,
+        "use_analytical_hvac": true,
+        "rc_v3_bounds": true,
+        "uncapped_wall_hc": true,
+        "use_ac_latent_exhaust": true,
+        "rc_v4_bounds": true,
+        "use_2d_radiosity": true
+      },
+      "is_winner": true,
+      "train_wall_s": 1232.36,
+      "val_norm_rmse": 0.35058605670928955,
+      "best_epoch": 65,
+      "checkpoint_path": "experiments/runs/20261201_204807_conserving_v4_final/checkpoints/conserving_physics_hybrid.pt"
+    }
+  },
+  "artifacts": {
+    "run_dir": "experiments/runs/20261201_204807_conserving_v4_final",
+    "benchmark_summary_json": "experiments/runs/20261201_204807_conserving_v4_final/benchmark_summary.json",
+    "benchmark_summary_md": "experiments/runs/20261201_204807_conserving_v4_final/benchmark_summary.md",
+    "checkpoints_dir": "experiments/runs/20261201_204807_conserving_v4_final/checkpoints",
+    "plots_dir": "experiments/runs/20261201_204807_conserving_v4_final/plots",
+    "fortran_dir": "experiments/runs/20261201_204807_conserving_v4_final/fortran_export",
+    "plots": [
+      "experiments/runs/20261201_204807_conserving_v4_final/plots/model_comparison_summary.png",
+      "experiments/runs/20261201_204807_conserving_v4_final/plots/online_pbl_rollout.png",
+      "experiments/runs/20261201_204807_conserving_v4_final/plots/training_slices_latency.png"
+    ],
+    "faithfulness_audit_json": "experiments/runs/20261201_204807_conserving_v4_final/faithfulness_audit.json"
+  },
+  "fortran_export": {
+    "exported_model": "ConservingPhysicsHybridModel",
+    "parity": {
+      "max_abs_err": 0.006378173828125,
+      "max_norm_err": 0.0003518654266372323,
+      "max_state_err": 9.1552734375e-05,
+      "step0_max_norm_err": 6.541216134792194e-05,
+      "passed": false
+    },
+    "module_path": "experiments/runs/20261201_204807_conserving_v4_final/fortran_export/module_sf_bep_bem_ml.F90",
+    "bin_path": "experiments/runs/20261201_204807_conserving_v4_final/fortran_export/bep_bem_ml_weights.bin"
+  },
+  "faithfulness_audit": {
+    "model_name": "ConservingPhysicsHybridModel",
+    "audited_utc": "2026-12-01T21:10:55Z",
+    "path": "experiments/runs/20261201_204807_conserving_v4_final/faithfulness_audit.json",
+    "audit_bt_res_pct": "8.37",
+    "audit_cool_roof_dth0_err": "0.207",
+    "audit_cool_road_ac_sign_ok": "TRUE",
+    "audit_lcz1_theta0_rmse": "0.703",
+    "audit_winter_theta0_rmse": "0.093",
+    "audit_ood5k_theta0_rmse": "0.070"
+  }
+}

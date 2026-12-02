@@ -48,7 +48,7 @@ from .schema import (
 )
 
 
-def audit_conservation_metrics(y_pred, split_data, y_ref=None):
+def audit_conservation_metrics(y_pred, split_data, y_ref=None, include_ac_latent=False):
     """
     Audits physical conservation metrics for an array of predictions y_pred of shape (N, T, D_OUT).
 
@@ -56,6 +56,9 @@ def audit_conservation_metrics(y_pred, split_data, y_ref=None):
         y_pred (ndarray): Predicted trajectories, shape (N, T, D_OUT) or (T, D_OUT).
         split_data (dict): Dataset split dictionary containing x_static, x_dyn, and optional dt.
         y_ref (ndarray, optional): Ground-truth target trajectories for cumulative energy drift.
+        include_ac_latent (bool): If True (v4 & WRF truth), recovers AC latent exhaust
+            le_ac = max(0, (COP + 1) * cm_ac - h_ac) during active cooling (h_ac > 0)
+            before evaluating canopy surface energy balance closure.
 
     Returns:
         dict: Summary conservation metrics (floats).
@@ -116,7 +119,11 @@ def audit_conservation_metrics(y_pred, split_data, y_ref=None):
     cm_ac = y_arr[:, :, IDX_OUT_CM_AC]
 
     r_net = rs_abs + glw - rl_up
-    eb_res = r_net - grdflx - (h_can - h_ac - h_vent) - (le_can - le_vent)
+    if include_ac_latent:
+        le_ac = np.where(h_ac > 1.0e-6, np.maximum(0.0, (cop + 1.0) * cm_ac - h_ac), 0.0)
+    else:
+        le_ac = 0.0
+    eb_res = r_net - grdflx - (h_can - h_ac - h_vent) - (le_can - le_ac - le_vent)
 
     c_ac_cool_req = h_ac / (cop + 1.0)
     cop_violation = np.maximum(0.0, c_ac_cool_req - cm_ac)

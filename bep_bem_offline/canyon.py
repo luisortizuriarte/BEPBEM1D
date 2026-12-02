@@ -9,13 +9,17 @@ class Canyon:
     longwave multi-reflection radiation budgets, and multi-layer road conduction.
     """
 
-    def __init__(self, params, initial_temp=293.0):
+    def __init__(self, params, initial_temp=293.0, wrf_sw_compat=True):
         """
         Parameters:
             params (UrbanParameters): Geometry, thermal, and radiative parameters.
             initial_temp (float): Initial temperature of road layers [K].
+            wrf_sw_compat (bool): If True (default), compute diffuse shortwave sky view
+                factors at WRF icBEP's effective canyon top height (z_max + 2*dz_u = z_max + 10 m)
+                so short_rad_dd matches WRF v4.7/v4.8 module_sf_bep_bem.F exactly.
         """
         self.params = params
+        self.wrf_sw_compat = bool(wrf_sw_compat)
         self.ws = float(params["street_width"])
         self.building_width = float(params["building_width"])
 
@@ -152,6 +156,19 @@ class Canyon:
         # 4. Sky to Ground (fsg)
         self.fsg = fprls(dxy, ws, hut)
 
+        # 5. WRF icBEP-compatible diffuse SW sky view factors at hut_wrf = z_max + 2*dz_u.
+        # In WRF module_sf_bep_bem.F, icBEP sets nz_u = int(hbmax/5) + 2 so hut = z_max + 10 m,
+        # and short_rad_dd omits (1 - pb)*swddif for the empty air layers above roofs (whereas
+        # long_rad includes (1 - pb)*glw, making long_rad invariant to those empty layers).
+        hut_wrf = hut + 2.0 * self.dz_u
+        self.fsw_wrf = np.zeros(N, dtype=float)
+        for jz in range(N):
+            a_wall = (self.z[jz + 1] - self.z[jz]) * dxy
+            f12_sky_w = fnrms(hut_wrf - self.z[jz], dxy, ws)
+            f1_sky_w = fnrms(hut_wrf - self.z[jz + 1], dxy, ws)
+            self.fsw_wrf[jz] = (f12_sky_w - f1_sky_w) * a_ground / a_wall
+        self.fsg_wrf = fprls(dxy, ws, hut_wrf)
+
     def calculate_shadowing(self, solar_zenith, solar_azimuth, canyon_direction, r_short):
         """
         Computes direct shortwave solar radiation reaching canyon road and walls.
@@ -266,6 +283,9 @@ class Canyon:
             albw_eff = albw
 
         # --- 1. Shortwave Reflections (WRF short_rad_dd) ---
+        fsw_sw = self.fsw_wrf if self.wrf_sw_compat else self.fsw
+        fsg_sw = self.fsg_wrf if self.wrf_sw_compat else self.fsg
+
         A_sw = np.zeros((M, M), dtype=float)
         B_sw = np.zeros(M, dtype=float)
 
@@ -275,7 +295,7 @@ class Canyon:
             for j in range(N):
                 A_sw[i, N + j] = -albw_eff * self.fww[j, i] * self.pb[j + 1]
             A_sw[i, 2 * N] = -albg * self.fgw[i]
-            B_sw[i] = rsw_west_init[i] + self.fsw[i] * swddif
+            B_sw[i] = rsw_west_init[i] + fsw_sw[i] * swddif
 
         # Side-2 (East) wall rows (N .. 2N-1)
         for i in range(N, 2 * N):
@@ -284,14 +304,14 @@ class Canyon:
             for j in range(N):
                 A_sw[i, j] = -albw_eff * self.fww[j, idx] * self.pb[j + 1]
             A_sw[i, 2 * N] = -albg * self.fgw[idx]
-            B_sw[i] = rsw_east_init[idx] + self.fsw[idx] * swddif
+            B_sw[i] = rsw_east_init[idx] + fsw_sw[idx] * swddif
 
         # Ground row (2N)
         for j in range(N):
             A_sw[2 * N, j] = -albw_eff * self.fwg[j] * self.pb[j + 1]
             A_sw[2 * N, N + j] = -albw_eff * self.fwg[j] * self.pb[j + 1]
         A_sw[2 * N, 2 * N] = 1.0
-        B_sw[2 * N] = rs_road_init + self.fsg * swddif
+        B_sw[2 * N] = rs_road_init + fsg_sw * swddif
 
         final_sw = np.linalg.solve(A_sw, B_sw)
         rsw_west = final_sw[0:N]

@@ -1,6 +1,6 @@
 {
   "schema_version": "v1_nz15_s61_d86_o52_st11",
-  "updated_utc": "2026-11-27T02:09:07Z",
+  "updated_utc": "2026-12-01T21:18:36Z",
   "architectures": {
     "climatology_v1": {
       "arch_version": "climatology_v1",
@@ -271,7 +271,7 @@
       "model_name": "ConservingPhysicsHybridModel",
       "arch_type": "conserving_physics_hybrid",
       "parent": "conserving_physics_hybrid_v2",
-      "status": "active_wrf",
+      "status": "superseded",
       "state_dim": 11,
       "approx_params": 68396,
       "fortran_export": true,
@@ -287,10 +287,11 @@
         "indoor_vent_reciprocity",
         "thermostat_deadband_zero_leakage"
       ],
-      "summary": "Active promoted WRF model: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 0.081 K winter PBL, 0.107 K OOD +5K (+5.02 vs +4.97 W/m2 AC), 8.58 us/col (459x vs Python).",
+      "summary": "Superseded by v4: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 2.98x nested / 3.56x d03 16-day NYC 3D WRF speedup.",
       "known_gaps": [
         "Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2)",
-        "LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%"
+        "LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%",
+        "Trained with dt=300s hc cap & hut=z_max diffuse SW; omitted AC latent exhaust in b_q"
       ],
       "n_logged_runs": 1,
       "best_run": {
@@ -302,6 +303,46 @@
         "test_cop_viol_pct": "0.00",
         "pbl_theta0_rmse": "0.170",
         "us_per_col_10k": "8.58"
+      }
+    },
+    "conserving_physics_hybrid_v4": {
+      "arch_version": "conserving_physics_hybrid_v4",
+      "model_name": "ConservingPhysicsHybridModel",
+      "arch_type": "conserving_physics_hybrid",
+      "parent": "conserving_physics_hybrid_v3",
+      "status": "active_wrf",
+      "state_dim": 11,
+      "approx_params": 68396,
+      "fortran_export": true,
+      "physics_solver": "v3 + WRF-Compatible Uncapped Wall/Window Jurges hc + Closed-Form 2D Canyon SW/LW Radiosity (Option 2, exact roof SW + WRF icBEP z_max+10m) + AC Latent Exhaust bq_ac + Widened u_deep_road + Nighttime/Relative Flux Regime-Balanced Loss",
+      "conservation_laws": [
+        "canopy_masks",
+        "sw_bounds",
+        "stefan_boltzmann",
+        "water_film_mass",
+        "canopy_eb_closure",
+        "zero_col_integral_res",
+        "hvac_first_law_cop",
+        "indoor_vent_reciprocity",
+        "thermostat_deadband_zero_leakage",
+        "ac_latent_moisture_closure",
+        "canyon_2d_radiosity_conservation"
+      ],
+      "summary": "Active promoted WRF model: 0.2869 Norm RMSE, 0.822 K T_s, 0.059 K LCZ2 PBL, 0.070 K OOD +5K, 0.270 K LCZ6 Dry Arid, Cool-Road sign FIXED (+1.62 vs +0.67 W/m2), 0.22% u_deep_road clamp, 0.00 W/m2 EB, 0.0% COP viol, 9.83 us/col compiled gfortran -O3.",
+      "known_gaps": [
+        "LCZ 1 extreme heatwave PBL (-0.69 K) & c_s_wall lower-bound clamping (36.7%) under uncapped hc_wall",
+        "Rooftop PV panels and vegetated green roofs not yet implemented"
+      ],
+      "n_logged_runs": 3,
+      "best_run": {
+        "run_id": "20261201_204807_conserving_v4_final",
+        "dataset_id": "dataset_large_v4_wrfcompat",
+        "test_H_can_rmse": "36.12",
+        "test_ts_urb_rmse": "0.822",
+        "test_eb_rmse": "0.00",
+        "test_cop_viol_pct": "0.00",
+        "pbl_theta0_rmse": "0.059",
+        "us_per_col_10k": "5.87"
       }
     }
   }

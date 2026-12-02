@@ -218,7 +218,7 @@ class BepBem1DModel:
     """
 
     def __init__(self, urban_category=3, initial_temp=293.0, initial_humidity=0.005,
-                 custom_params=None, use_lcz=False, params=None):
+                 custom_params=None, use_lcz=False, params=None, wrf_sw_compat=True):
         """
         Parameters:
             urban_category (int): 1-3 (USGS) or 1-11 (WUDAPT LCZ when use_lcz=True).
@@ -227,13 +227,14 @@ class BepBem1DModel:
             custom_params (dict, optional): Custom parameters overriding defaults.
             use_lcz (bool): If True, initialize from WRF URBPARM_LCZ.TBL defaults.
             params (UrbanParameters, optional): Pre-constructed UrbanParameters instance.
+            wrf_sw_compat (bool): Match WRF icBEP diffuse SW sky view factors (hut = z_max + 10 m).
         """
         if params is not None:
             self.params = params
         else:
             self.params = UrbanParameters(urban_category, custom_params, use_lcz=use_lcz)
 
-        self.canyon = Canyon(self.params, initial_temp)
+        self.canyon = Canyon(self.params, initial_temp, wrf_sw_compat=wrf_sw_compat)
 
         # Instantiate building objects for each active statistical height bin
         self.buildings = []
@@ -282,7 +283,15 @@ class BepBem1DModel:
 
     @staticmethod
     def _jurges_wall_hc(vett, rho_air, cp_u, dt):
-        """Computes Jurges convective heat transfer coefficients for outer walls and windows."""
+        """
+        Computes Jurges convective heat transfer coefficients for outer walls and windows.
+
+        Note: We intentionally do NOT apply WRF's explicit CFL clamp `hc <= rho * cp / dt`
+        here. At 3D WRF's fine timestep (dt = 1.6 s), that cap is ~753 W/(m2*K) and never
+        activates; applying it at offline dt = 300 s (~4.0 W/(m2*K)) artificially strangles
+        outer wall/window cooling by 3x-5x. The implicit tridiagonal solver in ThermalLayer
+        is unconditionally stable with the true physical Jurges coefficient.
+        """
         N = len(vett)
         hc_wall = np.zeros((4, N), dtype=float)
         hc_win = np.zeros((4, N), dtype=float)
@@ -296,9 +305,8 @@ class BepBem1DModel:
                 hc = 5.678 * 0.53 * ((v_lvl / 0.3048) ** 0.78)
                 hc_w = 5.678 * 0.50 * ((v_lvl / 0.3048) ** 0.78)
 
-            cap = rho_air[iz] * cp_u / dt
-            hc_wall[:, iz] = min(hc, cap)
-            hc_win[:, iz] = min(hc_w, cap)
+            hc_wall[:, iz] = hc
+            hc_win[:, iz] = hc_w
 
         return hc_wall, hc_win
 
@@ -482,7 +490,6 @@ class BepBem1DModel:
                 pt_air[iz_r], pt_air[iz_r], pt_roof, q_arr[iz_r],
                 rho_arr[iz_r], p_arr[iz_r],
             )
-            hc_roof = min(hc_roof_raw, rho_arr[iz_r] * cp_u / dt)
 
             if rainbl > 0.0:
                 b.dgr = min(b.drmax, b.dgr + float(rainbl))

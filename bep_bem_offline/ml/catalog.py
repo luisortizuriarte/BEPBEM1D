@@ -182,7 +182,7 @@ ARCHITECTURE_REGISTRY = {
         "model_name": "ConservingPhysicsHybridModel",
         "arch_type": "conserving_physics_hybrid",
         "parent": "conserving_physics_hybrid_v2",
-        "status": "active_wrf",
+        "status": "superseded",
         "state_dim": 11,
         "approx_params": 68396,
         "fortran_export": True,
@@ -192,10 +192,70 @@ ARCHITECTURE_REGISTRY = {
             "canopy_eb_closure", "zero_col_integral_res", "hvac_first_law_cop",
             "indoor_vent_reciprocity", "thermostat_deadband_zero_leakage",
         ],
-        "summary": "Active promoted WRF model: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 0.081 K winter PBL, 0.107 K OOD +5K (+5.02 vs +4.97 W/m2 AC), 8.58 us/col (459x vs Python).",
+        "summary": "Superseded by v4: 26.5 W/m2 H_can, 2.77 W/m2 C_AC, 0.170 K LCZ2 PBL, 2.98x nested / 3.56x d03 16-day NYC 3D WRF speedup.",
         "known_gaps": [
             "Cool-road multiple canyon reflection (Option 2) not yet added (AC delta -1.11 vs +0.92 W/m2)",
             "LCZ 6 dry arid AC underprediction (-28.1%, theta0 0.516 K); u_deep_road clamps 14.2%",
+            "Trained with dt=300s hc cap & hut=z_max diffuse SW; omitted AC latent exhaust in b_q",
+        ],
+    },
+    "conserving_physics_hybrid_v4": {
+        "arch_version": "conserving_physics_hybrid_v4",
+        "model_name": "ConservingPhysicsHybridModel",
+        "arch_type": "conserving_physics_hybrid",
+        "parent": "conserving_physics_hybrid_v3",
+        "status": "active_wrf",
+        "state_dim": 11,
+        "approx_params": 68396,
+        "fortran_export": True,
+        "physics_solver": (
+            "v3 + WRF-Compatible Uncapped Wall/Window Jurges hc + Closed-Form 2D Canyon SW/LW Radiosity "
+            "(Option 2, exact roof SW + WRF icBEP z_max+10m) + AC Latent Exhaust bq_ac + Widened u_deep_road + "
+            "Nighttime/Relative Flux Regime-Balanced Loss"
+        ),
+        "conservation_laws": [
+            "canopy_masks", "sw_bounds", "stefan_boltzmann", "water_film_mass",
+            "canopy_eb_closure", "zero_col_integral_res", "hvac_first_law_cop",
+            "indoor_vent_reciprocity", "thermostat_deadband_zero_leakage",
+            "ac_latent_moisture_closure", "canyon_2d_radiosity_conservation",
+        ],
+        "summary": (
+            "Active promoted WRF model: 0.2869 Norm RMSE, 0.822 K T_s, 0.059 K LCZ2 PBL, 0.070 K OOD +5K, "
+            "0.270 K LCZ6 Dry Arid, Cool-Road sign FIXED (+1.62 vs +0.67 W/m2), 0.22% u_deep_road clamp, "
+            "0.00 W/m2 EB, 0.0% COP viol, 9.83 us/col compiled gfortran -O3."
+        ),
+        "known_gaps": [
+            "LCZ 1 extreme heatwave PBL (-0.69 K) & c_s_wall lower-bound clamping (36.7%) under uncapped hc_wall",
+            "Rooftop PV panels and vegetated green roofs not yet implemented",
+        ],
+    },
+    "conserving_physics_hybrid_v5": {
+        "arch_version": "conserving_physics_hybrid_v5",
+        "model_name": "ConservingPhysicsHybridModel",
+        "arch_type": "conserving_physics_hybrid",
+        "parent": "conserving_physics_hybrid_v4",
+        "status": "experimental",
+        "state_dim": 11,
+        "approx_params": 68396,
+        "fortran_export": True,
+        "physics_solver": (
+            "v4 + Exact Implicit Stage-2 Wall Corrector (h_ext = hc_wall_tot with fixed DZ_U Jacobian, "
+            "final bt_wall/grdflx evaluated at solved T_wall^{n+1}) + Thin-Wall RC Centering (1.5 cm skin, 15 cm core)"
+        ),
+        "conservation_laws": [
+            "canopy_masks", "sw_bounds", "stefan_boltzmann", "water_film_mass",
+            "canopy_eb_closure", "zero_col_integral_res", "hvac_first_law_cop",
+            "indoor_vent_reciprocity", "thermostat_deadband_zero_leakage",
+            "ac_latent_moisture_closure", "canyon_2d_radiosity_conservation",
+            "implicit_stage2_wall_enthalpy_closure",
+        ],
+        "summary": (
+            "Unconditionally stable implicit Stage-2 wall corrector eliminating the 5x Stage-1 wall damping "
+            "underestimate and 36.7% c_s_wall lower-bound clamping in tall LCZ 1 canyons while preserving "
+            "exact 0.00 W/m^2 First-Law conservation."
+        ),
+        "known_gaps": [
+            "Rooftop PV panels and vegetated green roofs not yet implemented",
         ],
     },
 }
@@ -219,6 +279,16 @@ def infer_arch_version(model_name, arch_type="", n_params=0, run_id="", init_kwa
     if at in ("physics_hybrid", "physicshybridmodel"):
         return "physics_hybrid_v1"
     if at in ("conserving_physics_hybrid", "conservingphysicshybridmodel"):
+        if kw.get("implicit_wall_corrector") or "_v5" in str(run_id).lower():
+            return "conserving_physics_hybrid_v5"
+        if (
+            kw.get("use_2d_radiosity")
+            or kw.get("use_ac_latent_exhaust")
+            or kw.get("uncapped_wall_hc")
+            or kw.get("rc_v4_bounds")
+            or "_v4" in str(run_id).lower()
+        ):
+            return "conserving_physics_hybrid_v4"
         if kw.get("use_analytical_hvac") or kw.get("rc_v3_bounds") or "_v3" in str(run_id).lower():
             return "conserving_physics_hybrid_v3"
         if np_i == 68138 or "full_first_law" in str(run_id):
@@ -366,6 +436,11 @@ def _extract_model_init_kwargs(model):
             "use_envelope_rc": bool(model.use_envelope_rc),
             "use_analytical_hvac": bool(model.use_analytical_hvac),
             "rc_v3_bounds": bool(model.rc_v3_bounds),
+            "uncapped_wall_hc": bool(model.uncapped_wall_hc),
+            "use_ac_latent_exhaust": bool(model.use_ac_latent_exhaust),
+            "rc_v4_bounds": bool(model.rc_v4_bounds),
+            "use_2d_radiosity": bool(model.use_2d_radiosity),
+            "implicit_wall_corrector": bool(model.implicit_wall_corrector),
         }
     if isinstance(model, InstantaneousMLP):
         return {

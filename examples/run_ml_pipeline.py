@@ -85,9 +85,9 @@ def parse_args():
     p.add_argument(
         "--conserving-version",
         type=str,
-        choices=["v2", "v3"],
-        default="v3",
-        help="ConservingPhysicsHybridModel variant: v3 (analytical HVAC + recentered/tightened RC, default) or v2",
+        choices=["v2", "v3", "v4", "v5"],
+        default="v5",
+        help="ConservingPhysicsHybridModel variant: v5 (v4 + implicit Stage-2 wall corrector, default), v4, v3, or v2",
     )
     p.add_argument("--seed", type=int, default=42)
     return p.parse_args()
@@ -395,12 +395,18 @@ def main():
         print("[3-4/6] Skipping legacy models (--models conserving); training Full First-Law ConservingPhysicsHybridModel...")
 
     if args.models in ("all", "conserving"):
-        use_v3 = (args.conserving_version == "v3")
+        use_v3 = args.conserving_version in ("v3", "v4", "v5")
+        use_v4 = args.conserving_version in ("v4", "v5")
+        use_v5 = (args.conserving_version == "v5")
         t_cph = time.perf_counter()
         cph_model, hist_cph = train_conserving_physics_hybrid(
             splits["train"], splits["val"], scaler,
             hidden_dim=128, stages=cfg["gru_stages"],
             use_analytical_hvac=use_v3, rc_v3_bounds=use_v3,
+            uncapped_wall_hc=use_v4, use_ac_latent_exhaust=use_v4,
+            rc_v4_bounds=use_v4, use_2d_radiosity=use_v4,
+            implicit_wall_corrector=use_v5,
+            regime_balanced=use_v4,
             seed=args.seed + 3,
         )
         train_times["ConservingPhysicsHybridModel"] = round(time.perf_counter() - t_cph, 2)
@@ -412,9 +418,13 @@ def main():
         neural_models["ConservingPhysicsHybridModel"] = cph_model
         histories["ConservingPhysicsHybridModel"] = hist_cph
         stateful_candidates.append(("ConservingPhysicsHybridModel", cph_model, hist_cph))
+        arch_ver = (
+            "conserving_physics_hybrid_v5" if use_v5
+            else ("conserving_physics_hybrid_v4" if use_v4 else ("conserving_physics_hybrid_v3" if use_v3 else "conserving_physics_hybrid_v2"))
+        )
         model_meta["ConservingPhysicsHybridModel"] = {
             "arch_type": "conserving_physics_hybrid",
-            "arch_version": "conserving_physics_hybrid_v3" if use_v3 else "conserving_physics_hybrid_v2",
+            "arch_version": arch_ver,
             "n_params": count_parameters(cph_model),
             "init_kwargs": {
                 "hidden_dim": cph_model.hidden_dim,
@@ -424,6 +434,11 @@ def main():
                 "use_envelope_rc": cph_model.use_envelope_rc,
                 "use_analytical_hvac": cph_model.use_analytical_hvac,
                 "rc_v3_bounds": cph_model.rc_v3_bounds,
+                "uncapped_wall_hc": cph_model.uncapped_wall_hc,
+                "use_ac_latent_exhaust": cph_model.use_ac_latent_exhaust,
+                "rc_v4_bounds": cph_model.rc_v4_bounds,
+                "use_2d_radiosity": cph_model.use_2d_radiosity,
+                "implicit_wall_corrector": cph_model.implicit_wall_corrector,
             },
         }
 
@@ -432,7 +447,10 @@ def main():
     offline_metrics = {}
     slice_results = {}
     for name, y_p in test_preds.items():
-        offline_metrics[name] = evaluate_open_loop_metrics(y_p, splits["test"], scaler)
+        inc_ac_lat = bool(getattr(neural_models.get(name), "use_ac_latent_exhaust", False))
+        offline_metrics[name] = evaluate_open_loop_metrics(
+            y_p, splits["test"], scaler, include_ac_latent=inc_ac_lat
+        )
         slice_results[name] = evaluate_slices(y_p, splits["test"])
 
     online_metrics, online_trajs = run_coupled_pbl_benchmark(

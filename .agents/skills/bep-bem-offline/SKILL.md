@@ -94,6 +94,16 @@ Check the local gitignored `.agents/AGENTS.md` for machine-specific `mamba.bat` 
 5. **Phase-0 Time-Level Consistency:** Always evaluate surface Robin damping, rain-bucket drawdown, and post-step diagnostic fluxes consistently at `T^{n+1}` to avoid transient storm energy-balance spikes.
 6. **Fortran Loop-2 Variable Reloading:** Inside `module_sf_bep_bem_ml.F90`'s tile-batched `bep_bem_ml_step_tile`, Loop 1 builds MLP inputs and Loop 2 runs the physics solver—every per-column variable from `x_static(i, :)` or `x_dyn(i, :)` used in Loop 2 MUST be explicitly loaded inside Loop 2 (never assume Loop 1's scalar survived across columns!).
 7. **Experiment Catalog Discipline:** Never overwrite `experiments/runs/<run_id>/`; always log new runs/audits through `catalog.py` and keep `experiments/RESEARCH_LOG.md` updated.
+8. **3D WRF Twin Evaluation Protocol & Map Conventions:** Whenever evaluating 3D WRF baseline-vs-ML twin runs (after discarding spin-up):
+   * Evaluate the **entire 24 h diurnal cycle** (explicitly checking both daytime peaks and nighttime/low-flux relative bias) across **both complete surface energy balance components** (`SW_net = (1 - ALBEDO)*SWDOWN`, `LW_net = EMISS*(GLW - σ*TSK⁴)`, `R_net = SW_net + LW_net`, `HFX`, `LH`, `GRDFLX`) **and coupled weather variables** (`T2`, `Q2`, `PBLH`, earth-rotated 10 m wind speed `WSPD10`, circular 10 m wind direction `WDIR10`).
+   * Standard 6-figure evaluation suite:
+     1. **Day Max Energy Flux Maps** (`Baseline`, `ML`, `Difference (ML − Base)`, `Per-Pixel Daily-Max RMSE`) across all energy balance components.
+     2. **Day Min Energy Flux Maps** (`Baseline`, `ML`, `Difference (ML − Base)`, `Per-Pixel Daily-Min RMSE`) across all non-zero energy balance components.
+     3. **Day Max Weather Maps** (`T2`, `Q2`, `PBLH`, `WSPD10`, daytime `WDIR10`).
+     4. **Day Min Weather Maps** (`T2`, `Q2`, `PBLH`, `WSPD10`, nighttime `WDIR10`).
+     5. **Diurnal Cycle of Energy Fluxes** for `All Urban` (`FRC_URB2D > 0`) plus 3 distinct LCZ classes (e.g., `LCZ 1`, `LCZ 2`, `LCZ 6`).
+     6. **Diurnal Cycle of Weather Variables** for `All Urban` plus 3 distinct LCZ classes.
+   * **Mandatory Map Styling:** Always **mask out ocean/water pixels** (`LANDMASK == 0`) with a crisp coastline contour (`LANDMASK = 0.5`), and **do not include lat/lon ticks or tick labels** on map axes. Keep local WRF evaluation scripts gitignored (`examples/eval_*.py`).
 
 ---
 

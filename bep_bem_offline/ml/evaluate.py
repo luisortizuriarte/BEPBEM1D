@@ -105,7 +105,7 @@ def predict_neural_split(model, split_data, scaler):
     return y_pred.cpu().numpy().astype(np.float64)
 
 
-def evaluate_open_loop_metrics(y_pred, split_data, scaler):
+def evaluate_open_loop_metrics(y_pred, split_data, scaler, include_ac_latent=False):
     """
     Computes aggregate offline open-loop rollout metrics and 95% episode-level
     bootstrap confidence intervals.
@@ -147,7 +147,9 @@ def evaluate_open_loop_metrics(y_pred, split_data, scaler):
         if np.any(night_mask) else 0.0
     )
 
-    conservation = audit_conservation_metrics(y_p, split_data, y_ref=y_true)
+    conservation = audit_conservation_metrics(
+        y_p, split_data, y_ref=y_true, include_ac_latent=include_ac_latent
+    )
     return {
         "norm_rmse": norm_rmse,
         "norm_rmse_ci95": list(norm_ci),

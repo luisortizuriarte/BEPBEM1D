@@ -23,6 +23,8 @@ from .schema import (
     SLICE_STATIC_PB,
     IDX_STATIC_PLAN_FRAC,
     SLICE_DYN_RHO,
+    IDX_DYN_SWDDIR,
+    IDX_DYN_SWDDIF,
     IDX_DYN_GLW,
     SLICE_OUT_BT,
     SLICE_OUT_BQ,
@@ -90,16 +92,26 @@ def _energy_balance_terms(y, xs_raw, xd_raw):
     return h_can, le_can, h_ac, e_res
 
 
-def composite_physics_loss(y_pred, y_true, xs_raw, xd_raw, y_std_t, w_surf=2.0, w_col=0.8, w_eb=0.20):
+def composite_physics_loss(
+    y_pred,
+    y_true,
+    xs_raw,
+    xd_raw,
+    y_std_t,
+    w_surf=2.0,
+    w_col=0.8,
+    w_eb=0.20,
+    regime_balanced=False,
+):
     """
-    Rebalanced composite physics-informed loss (Option 3) combining:
+    Rebalanced composite physics-informed loss (Option 3 + v4 regime-balanced option):
       1. Standardized vertical tendency Smooth-L1/Huber loss (b_t, b_q, b_ac)
-         preventing rare rain-evaporation spikes from dominating thermal gradients
       2. Rebalanced surface radiation / storage / HVAC / indoor scalar MSE
-         (upweighting cm_ac_urb, ts_urb, grdflx_urb, and t_indoor_mean so they
-         are not drowned out by the 45 vertical tendency channels)
       3. Column-integrated sensible, latent, and AC flux conservation MSE [W/m^2]
-      4. Canopy energy-balance closure consistency penalty
+      4. Optional v4 nighttime upweighting (2.5x when sw_tot == 0) + scale-normalized
+         relative flux loss on H_can, LE_can, GRDFLX, and LW_net so persistent small
+         nocturnal biases cannot hide behind daytime flux magnitudes.
+      5. Canopy energy-balance closure consistency penalty
     """
     diff_norm = (y_pred - y_true) / y_std_t
     # Smooth Huber penalty on vertical tendencies (quadratic near 0, robust for spikes > 4 sigma)
@@ -109,19 +121,53 @@ def composite_physics_loss(y_pred, y_true, xs_raw, xd_raw, y_std_t, w_surf=2.0, 
     # Per-scalar weights for [rs_abs, rl_up, grdflx, ts_urb, cm_ac, t_in, q_in]
     surf_w = torch.tensor([1.5, 2.0, 2.0, 2.5, 3.5, 2.5, 1.5], dtype=y_pred.dtype, device=y_pred.device)
     surf_sq = diff_norm[..., 3 * NZ_CANOPY:] ** 2
-    loss_surf = torch.mean(surf_sq * surf_w) / torch.mean(surf_w)
 
     h_p, le_p, hac_p, eres_p = _energy_balance_terms(y_pred, xs_raw, xd_raw)
     h_t, le_t, hac_t, eres_t = _energy_balance_terms(y_true, xs_raw, xd_raw)
 
-    loss_col = (
-        torch.mean(((h_p - h_t) / 80.0) ** 2)
-        + 0.40 * torch.mean(((le_p - le_t) / 80.0) ** 2)
-        + 0.80 * torch.mean(((hac_p - hac_t) / 35.0) ** 2)
-    )
-    loss_eb = torch.mean(((eres_p - eres_t) / 80.0) ** 2)
+    if regime_balanced:
+        sw_tot = xd_raw[..., IDX_DYN_SWDDIR] + xd_raw[..., IDX_DYN_SWDDIF]
+        w_time = torch.where(sw_tot <= 1.0e-6, torch.full_like(sw_tot, 2.5), torch.ones_like(sw_tot))
+        w_time_norm = w_time / torch.clamp(torch.mean(w_time), min=1.0e-6)
 
-    return loss_tend + w_surf * loss_surf + w_col * loss_col + w_eb * loss_eb
+        # Keep rs_abs (channel 0 of surf_sq) unweighted by nighttime boost since rs_abs is strictly daytime-only
+        surf_w_v4 = torch.tensor([3.0, 2.0, 2.0, 2.5, 3.5, 2.5, 1.5], dtype=y_pred.dtype, device=y_pred.device)
+        w_surf_t = torch.cat([
+            torch.ones_like(w_time_norm.unsqueeze(-1)),
+            w_time_norm.unsqueeze(-1).expand(*w_time_norm.shape, 6),
+        ], dim=-1)
+        loss_surf = torch.mean(surf_sq * surf_w_v4 * w_surf_t) / torch.mean(surf_w_v4)
+        loss_col = (
+            torch.mean(w_time_norm * ((h_p - h_t) / 80.0) ** 2)
+            + 0.60 * torch.mean(w_time_norm * ((le_p - le_t) / 60.0) ** 2)
+            + 0.90 * torch.mean(w_time_norm * ((hac_p - hac_t) / 35.0) ** 2)
+        )
+        # Scale-normalized relative flux penalty (especially protective for small nocturnal fluxes)
+        g_p, g_t = y_pred[..., IDX_OUT_GRDFLX], y_true[..., IDX_OUT_GRDFLX]
+        lwn_p = xd_raw[..., IDX_DYN_GLW] - y_pred[..., IDX_OUT_RL_UP]
+        lwn_t = xd_raw[..., IDX_DYN_GLW] - y_true[..., IDX_OUT_RL_UP]
+        rel_h = torch.abs(h_p - h_t) / (torch.abs(h_t) + 12.0)
+        rel_le = torch.abs(le_p - le_t) / (torch.abs(le_t) + 8.0)
+        rel_g = torch.abs(g_p - g_t) / (torch.abs(g_t) + 12.0)
+        rel_lw = torch.abs(lwn_p - lwn_t) / (torch.abs(lwn_t) + 15.0)
+        loss_rel = (
+            0.60 * torch.mean(w_time_norm * rel_h)
+            + 0.45 * torch.mean(w_time_norm * rel_le)
+            + 0.40 * torch.mean(w_time_norm * rel_g)
+            + 0.35 * torch.mean(w_time_norm * rel_lw)
+        )
+    else:
+        loss_surf = torch.mean(surf_sq * surf_w) / torch.mean(surf_w)
+        loss_col = (
+            torch.mean(((h_p - h_t) / 80.0) ** 2)
+            + 0.40 * torch.mean(((le_p - le_t) / 80.0) ** 2)
+            + 0.80 * torch.mean(((hac_p - hac_t) / 35.0) ** 2)
+        )
+        loss_rel = 0.0
+
+    loss_eb = torch.mean(((eres_p - eres_t) / 80.0) ** 2) if w_eb > 0.0 else 0.0
+
+    return loss_tend + w_surf * loss_surf + w_col * loss_col + loss_rel + w_eb * loss_eb
 
 
 @torch.no_grad()
@@ -532,21 +578,29 @@ def train_conserving_physics_hybrid(
     use_envelope_rc=True,
     use_analytical_hvac=True,
     rc_v3_bounds=True,
+    uncapped_wall_hc=False,
+    use_ac_latent_exhaust=False,
+    rc_v4_bounds=False,
+    use_2d_radiosity=False,
+    implicit_wall_corrector=False,
+    regime_balanced=False,
+    device=None,
     seed=42,
     verbose=True,
 ):
     """
     Trains ConservingPhysicsHybridModel via 3-stage curriculum autoregressive rollout.
-    Uses w_eb=0.0 in composite_physics_loss so exact algebraic conservation is never
-    penalized against pre-Phase-0 rain-spike EB artifacts if reusing an older dataset.
+    Supports optional CUDA GPU acceleration (`device`) and v4 regime-balanced
+    nighttime/relative flux loss (`regime_balanced=True`).
     """
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
 
-    tr_t = _prepare_split_tensors(train_split, scaler)
-    va_t = _prepare_split_tensors(val_split, scaler)
-    y_std_t = torch.as_tensor(scaler.stats["y_std"], dtype=torch.float32)
-    s_std_t = torch.as_tensor(scaler.stats["state_std"], dtype=torch.float32)
+    dev = torch.device(device) if device is not None else torch.device("cpu")
+    tr_t = {k: v.to(dev) for k, v in _prepare_split_tensors(train_split, scaler).items()}
+    va_t = {k: v.to(dev) for k, v in _prepare_split_tensors(val_split, scaler).items()}
+    y_std_t = torch.as_tensor(scaler.stats["y_std"], dtype=torch.float32, device=dev)
+    s_std_t = torch.as_tensor(scaler.stats["state_std"], dtype=torch.float32, device=dev)
     dt_val = float(train_split.get("dt", 300.0))
 
     if stages is None:
@@ -562,10 +616,15 @@ def train_conserving_physics_hybrid(
         hidden_dim=hidden_dim, dt=dt_val,
         use_indoor_ode=use_indoor_ode, use_envelope_rc=use_envelope_rc,
         use_analytical_hvac=use_analytical_hvac, rc_v3_bounds=rc_v3_bounds,
-    )
+        uncapped_wall_hc=uncapped_wall_hc,
+        use_ac_latent_exhaust=use_ac_latent_exhaust,
+        rc_v4_bounds=rc_v4_bounds,
+        use_2d_radiosity=use_2d_radiosity,
+        implicit_wall_corrector=implicit_wall_corrector,
+    ).to(dev)
 
     best_val = float("inf")
-    best_state = copy.deepcopy(model.state_dict())
+    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     history = {"train_loss": [], "val_rmse": [], "stage": []}
     t0 = time.perf_counter()
 
@@ -592,7 +651,9 @@ def train_conserving_physics_hybrid(
                 y_pred, s_pred = model.forward_sequence(
                     xs_n, xd_n, xs_r, xd_r, s0_phys=s0_in, state_noise_std=st["noise"]
                 )
-                loss_y = composite_physics_loss(y_pred, y_r, xs_r, xd_r, y_std_t, w_eb=0.0)
+                loss_y = composite_physics_loss(
+                    y_pred, y_r, xs_r, xd_r, y_std_t, w_eb=0.0, regime_balanced=regime_balanced
+                )
                 loss_s = torch.mean(((s_pred[..., :9] - s_next_true[..., :9]) / s_std_t[:9]) ** 2)
                 loss = loss_y + w_state * loss_s + 0.30 * loss_init
 
@@ -608,13 +669,20 @@ def train_conserving_physics_hybrid(
                 val_rmse = evaluate_rollout_val_loss(model, va_t, y_std_t)
                 if val_rmse < best_val:
                     best_val = val_rmse
-                    best_state = copy.deepcopy(model.state_dict())
+                    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             else:
                 val_rmse = history["val_rmse"][-1] if history["val_rmse"] else float("nan")
             history["train_loss"].append(ep_loss / st["steps_per_epoch"])
             history["val_rmse"].append(val_rmse)
             history["stage"].append(st_idx + 1)
+            if verbose and do_val:
+                print(
+                    f"  [St{st_idx + 1} Ep{ep + 1:02d}/{st['epochs']:02d}] "
+                    f"loss={history['train_loss'][-1]:.4f} val_rmse={val_rmse:.4f} (best={best_val:.4f})",
+                    flush=True,
+                )
 
+    model.cpu()
     model.load_state_dict(best_state)
     model.eval()
     if verbose:
